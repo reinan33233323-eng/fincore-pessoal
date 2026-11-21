@@ -4631,7 +4631,7 @@ function App() {
           ) : screen === "contas" ? (
             <BanksSection banks={banks} ready={banksReady} canManage={isMaster} entries={balanceVisible} setBanks={setBanks} onRefresh={refreshPersonal} />
           ) : screen === "fluxo" && isMaster ? (
-            <CashFlow initialMonth={key} entries={visible} banks={banks} cards={cards} onRefresh={refreshPersonal} onAccounts={()=>setScreen("contas")} />
+            <CashFlow centers={allowedUnits} initialMonth={key} entries={visible} banks={banks} cards={cards} onRefresh={refreshPersonal} onAccounts={()=>setScreen("contas")} />
           ) : screen === "cartoes" ? (
             <CreditCards categories={categories} key={`${cardFocus?.cardId||''}:${cardFocus?.month||''}`} cards={cards} setCards={setCards} banks={banks} entries={[...entries, ...cardPaymentEntries(cardPayments, cards)]} payments={cardPayments} onRefresh={refreshPersonal} focus={cardFocus} onPlans={()=>setScreen("categorias")} onEntries={(invoiceMonth)=>{setMonth(new Date(`${invoiceMonth}-01T12:00:00`));setSearch("");setFilter("Todos");setEntryFilter("todos");setPeriodMode("mes");setCounterpartyFilter("todos");setOverdueKind("todos");setScreen("lancamentos");}}
               startPurchase={Boolean(cardDraft)}
