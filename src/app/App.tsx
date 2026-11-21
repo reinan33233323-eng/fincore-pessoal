@@ -32,6 +32,7 @@ import BankLogo from "./BankLogo";
 import DailyLedger from "./DailyLedger";
 import BanksSection from "./Banks";
 import CashFlow from "./CashFlow";
+import {cardForecastBankEntries} from "../lib/cardForecastBank";
 import {buildBankForecast} from "../lib/bankForecast";
 import ControlCardSpending from "./ControlCardSpending";
 import EntryMarkers from "./EntryMarkers";
@@ -2623,7 +2624,7 @@ function Reports({
       (kind === "todos" || contact.kind === kind),
     )
     .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
-  const cashEntries = balanceCardEntries(entries,cards);
+  const cashEntries = balanceCardEntries(cardForecastBankEntries(entries,banks,cards),cards);
   const periodEntries = reportingPeriod(entries, from, to).filter(
     (entry) =>
       (unit === "Todos" || entry.unit === unit) &&
@@ -3711,9 +3712,10 @@ function App() {
       (x) =>
         currentUser.role === "master" || currentUser.units.includes(x.unit),
     ),
-    balanceVisible = balanceCardEntries(visible,cards),
+    cashVisible = cardForecastBankEntries(visible,banks,cards),
+    balanceVisible = balanceCardEntries(cashVisible,cards),
     invoiceDisplay = cardInvoices(balanceVisible,cards),
-    monthCashForecast = buildCashFlow(visible,banks.map(bank=>bank.id),cards,key,1,today),
+    monthCashForecast = buildCashFlow(cashVisible,banks.map(bank=>bank.id),cards,key,1,today),
     monthCashSummary = summarizeCashMonth(monthCashForecast.months[0]),
     monthCashClosing = monthCashSummary.closing,
     monthBankForecast = buildBankForecast(visible,banks,cards,key,today),

@@ -1,9 +1,11 @@
+import {cardForecastBankEntries} from './cardForecastBank.ts';
 import {buildCashFlow} from './cashFlow.ts';
 
 type Source=Parameters<typeof buildCashFlow>[0][number];
 type Card=Parameters<typeof buildCashFlow>[2][number];
 /** Partition the same cash ledger by bank, including unassigned forecasts explicitly. */
 export function buildBankForecast(entries:Source[],banks:{id:string;name:string}[],cards:Card[],month:string,today:string){
+ entries=cardForecastBankEntries(entries,banks,cards);
  const bankIds=banks.map(b=>b.id),known=new Set(bankIds);
  const summarize=(id:string|null,name:string,rows:Source[])=>{
   const flow=buildCashFlow(rows,bankIds,cards,month,1,today),m=flow.months[0];

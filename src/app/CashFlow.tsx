@@ -1,3 +1,4 @@
+import {cardForecastBankEntries} from "../lib/cardForecastBank";
 import BankForecast from "./BankForecast";
 import {buildBankForecast} from "../lib/bankForecast";
 import { useMemo, useState } from 'react';
@@ -16,7 +17,8 @@ export default function CashFlow({entries,banks,cards,onRefresh,onAccounts,initi
  const today=localDateKey(new Date());
  const [start,setStart]=useState(initialMonth||localMonthKey(new Date())),[count,setCount]=useState(12),[selected,setSelected]=useState(start),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [account,setAccount]=useState('all');
- const flowEntries=useMemo(()=>entries.filter(e=>account==='all'||(account==='unassigned'?!banks.some(b=>b.id===e.bankId):e.bankId===account)),[entries,banks,account]);
+ const assignedEntries=useMemo(()=>cardForecastBankEntries(entries,banks,cards),[entries,banks,cards]);
+ const flowEntries=useMemo(()=>assignedEntries.filter(e=>account==='all'||(account==='unassigned'?!banks.some(b=>b.id===e.bankId):e.bankId===account)),[assignedEntries,banks,account]);
  const flow=useMemo(()=>buildCashFlow(flowEntries,banks.map(b=>b.id),cards,start,count,today),[flowEntries,banks,cards,start,count,today]);
  const current=flow.months.find(m=>m.month===selected)||flow.months[0];
  const bankForecast=useMemo(()=>buildBankForecast(entries,banks,cards,current.month,today),[entries,banks,cards,current.month,today]);

@@ -28,7 +28,7 @@ test('split card payments preserve each paying account without charging full inv
  const result=build(rows);assert.equal(result.accounts[0].closing,900);assert.equal(result.accounts[1].closing,300);assert.equal(result.total.closing,1200);assert.equal(result.unassigned,null);
 });
 test('unassigned future invoices stay explicit and excluded cards never affect banks',()=>{
- const rows=[...fixtures.slice(0,2),e('purchase',null,'despesa',300,'2026-11-25','previsto',{creditCardId:'card',invoiceMonth:'2026-11'}),e('ignored',null,'despesa',999,'2026-11-25','previsto',{creditCardId:'control'})];
+ const rows=[...fixtures.slice(0,2),e('purchase',null,'despesa',300,'2026-11-25','previsto',{creditCardId:'unconfigured',invoiceMonth:'2026-11'}),e('ignored',null,'despesa',999,'2026-11-25','previsto',{creditCardId:'control'})];
  assert.equal(build(rows).unassigned.closing,-300);assert.equal(build(rows).total.closing,1200);
  assert.equal(build(rows).accounts[0].closing,1000);
  assert.equal(buildBankForecast([],[],[],'2026-11','2026-11-21').total.closing,0);
