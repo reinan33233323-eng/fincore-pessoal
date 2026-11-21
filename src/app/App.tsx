@@ -32,6 +32,7 @@ import BankLogo from "./BankLogo";
 import DailyLedger from "./DailyLedger";
 import BanksSection from "./Banks";
 import CashFlow from "./CashFlow";
+import {buildBankForecast} from "../lib/bankForecast";
 import ControlCardSpending from "./ControlCardSpending";
 import EntryMarkers from "./EntryMarkers";
 import CategoryPicker from "./CategoryPicker";
@@ -3715,6 +3716,7 @@ function App() {
     monthCashForecast = buildCashFlow(visible,banks.map(bank=>bank.id),cards,key,1,today),
     monthCashSummary = summarizeCashMonth(monthCashForecast.months[0]),
     monthCashClosing = monthCashSummary.closing,
+    monthBankForecast = buildBankForecast(visible,banks,cards,key,today),
     pending = cardInvoices(balanceVisible.filter(x=>x.status === "previsto" && x.date <= today),cards),
     overdue = cardInvoices(balanceVisible.filter(x=>x.status === "previsto" && x.date < today),cards),
     overduePay = overdue.filter((x) => x.kind === "despesa"),
@@ -4799,7 +4801,7 @@ function App() {
             </div>
           ) : (
             <Transactions entries={list} categories={categories} banks={banks} month={month} move={move} isMaster={isMaster}
-              actual={monthCashForecast.actual} projected={monthCashClosing}
+              actual={monthCashForecast.actual} projected={monthCashClosing} bankForecast={monthBankForecast}
               openNew={open} search={search} setSearch={setSearch} entryFilter={entryFilter} setEntryFilter={setEntryFilter}
               unit={filter} setUnit={setFilter} units={allowedUnits} contact={counterpartyFilter} setContact={setCounterpartyFilter} contacts={counterparties}
               periodMode={periodMode} setPeriodMode={setPeriodMode} periodFrom={periodFrom} setPeriodFrom={setPeriodFrom} periodTo={periodTo} setPeriodTo={setPeriodTo}
