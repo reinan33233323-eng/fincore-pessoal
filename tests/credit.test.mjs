@@ -29,3 +29,13 @@ test('bank adjustment is carried into later months and card purchases debit only
  const down=adjustmentEntry({id:'2',bank_id:'bank',amount:-100,date:'2026-11-10',notes:''});
  assert.equal(cashPosition([adjustment,paid,down],'2026-12-01','2026-12-31').opening,600);
 });
+
+test('classifying an existing adjustment changes its labels and keeps a single bank movement',()=>{
+ const row={id:'existing',bank_id:'itau',amount:-13.75,date:'2026-11-29',notes:'Saldo informado pelo Master'};
+ const before=adjustmentEntry(row);
+ const after=adjustmentEntry({...row,description:'Tarifa de novembro',category_id:'fees'},{name:'Tarifas',unit:'Vértice'});
+ assert.equal(before.description,'Ajuste de saldo bancário');
+ assert.equal(before.category,'Ajuste de saldo');
+ assert.deepEqual(after,{...before,description:'Tarifa de novembro',category:'Tarifas',unit:'Vértice'});
+ assert.deepEqual(summarizeBank([after],'itau'),summarizeBank([before],'itau'));
+});

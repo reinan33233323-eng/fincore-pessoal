@@ -21,6 +21,7 @@ import {
   deleteRemoteEntrySeries,
   deleteCardPartialPayment,
   saveRemoteCategory,
+  saveAdjustmentLabels,
   saveRemoteCounterparty,
   saveRemoteEntries,
   setRemoteCounterpartyArchived,
@@ -36,6 +37,7 @@ import {cardForecastBankEntries} from "../lib/cardForecastBank";
 import {buildBankForecast} from "../lib/bankForecast";
 import ControlCardSpending from "./ControlCardSpending";
 import EntryMarkers from "./EntryMarkers";
+import AdjustmentEditor from "./AdjustmentEditor";
 import CategoryPicker from "./CategoryPicker";
 import { settlementDate } from "../lib/settlement";
 import Transactions from "./Transactions";
@@ -3260,6 +3262,7 @@ function App() {
     [banksReady, setBanksReady] = useState(false),
     [cards, setCards] = useState<PersonalCreditCard[]>([]),
     [cardFocus, setCardFocus] = useState<{cardId:string;month:string}|null>(null),
+    [editingAdjustment, setEditingAdjustment] = useState<BalanceAdjustment | null>(null),
     [adjustments, setAdjustments] = useState<BalanceAdjustment[]>([]),
     [cardPayments, setCardPayments] = useState<CardPayment[]>([]),
     [categories, setCategories] = useState<Category[]>([]),
@@ -3706,9 +3709,11 @@ function App() {
     currentUser.role === "master"
       ? centers
       : centers.filter((unit) => currentUser.units.includes(unit.name));
+  const categoryById = new Map(categories.map(category => [category.id, category] as const));
+  const adjustmentEntries = adjustments.map(row => adjustmentEntry(row, categoryById.get(row.category_id ?? "")));
   const key = localMonthKey(month),
     today = localDateKey(new Date()),
-    visible: Entry[] = [...entries, ...adjustments.map(adjustmentEntry), ...cardPaymentEntries(cardPayments, cards)].filter(
+    visible: Entry[] = [...entries, ...adjustmentEntries, ...cardPaymentEntries(cardPayments, cards)].filter(
       (x) =>
         currentUser.role === "master" || currentUser.units.includes(x.unit),
     ),
@@ -3795,7 +3800,9 @@ function App() {
   const openFinancialEntry = (entry:Entry) => {
     if(entry.cardPayment){setCardFocus({cardId:entry.paysCardId||"",month:entry.paysInvoiceMonth||entry.date.slice(0,7)});setScreen("cartoes");}
     else if(entry.creditCardId){setCardFocus({cardId:entry.creditCardId,month:entry.invoiceMonth||entry.date.slice(0,7)});setScreen("cartoes");}
-    else if(entry.balanceAdjustment)setScreen("contas");
+    else if (entry.balanceAdjustment && isMaster) {
+      setEditingAdjustment(adjustments.find(row => row.id === entry.id) ?? null);
+    }
   };
   const removeCardPayment = async (x: Entry) => {
     if (!x.cardPaymentId || !window.confirm(`Excluir “${x.description}”? O valor volta para o saldo da conta.`)) return;
@@ -4669,7 +4676,7 @@ function App() {
             />
           ) : screen === "relatorios" ? (
             <Reports
-              entries={[...entries, ...adjustments.map(adjustmentEntry)].filter(
+              entries={[...entries, ...adjustmentEntries].filter(
                 (entry) =>
                   currentUser.role === "master" ||
                   currentUser.units.includes(entry.unit),
@@ -4816,6 +4823,13 @@ function App() {
           )}
         </div>
       </main>
+      {editingAdjustment && isMaster && <AdjustmentEditor key={editingAdjustment.id} adjustment={editingAdjustment}
+        categories={categories} close={() => setEditingAdjustment(null)}
+        save={async (name, categoryId) => {
+          const row = await saveAdjustmentLabels(editingAdjustment.id, name, categoryId);
+          setAdjustments(previous => previous.map(item => item.id === row.id ? row : item));
+          setEditingAdjustment(null);
+        }} />}
       {centerModal && <CostCenterForm close={() => setCenterModal(false)} save={createCenter} />}
       {editingCenter && (
         <CostCenterForm

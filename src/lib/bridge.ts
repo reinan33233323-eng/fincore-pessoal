@@ -1,3 +1,4 @@
+import type {BalanceAdjustment} from './credit';
 import { supabase } from "./supabase";
 import { isNetworkFailure, networkUploadMessage } from "./files";
 
@@ -349,4 +350,10 @@ export async function adjustCardInvoice(cardId:string,month:string,balance:numbe
  return withFreshSession(()=>supabase.rpc('adjust_personal_card_invoice',{
   target_card:cardId,target_month:month,desired_balance:balance,expected_balance:expected,adjustment_notes:notes,
  }));
+}
+
+export async function saveAdjustmentLabels(id: string, name: string, categoryId: string | null) {
+  return withFreshSession(() => supabase.rpc('edit_balance_adjustment_labels', {
+    adjustment_id: id, new_description: name, new_category_id: categoryId,
+  }).single<BalanceAdjustment>());
 }
