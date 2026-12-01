@@ -48,11 +48,28 @@ export const localMonthKey = (date: Date) => localDateKey(date).slice(0, 7);
 
 // Cash follows settlement dates; pending amounts remain on their due dates.
 export const cashDate = (entry: FinancialEntry) => entry.status === 'realizado' && entry.paidDate ? entry.paidDate : entry.date;
-export function cashPosition(entries: FinancialEntry[], from: string, to: string) {
- const opening = summarizeFinancialEntries(entries.filter(e => e.status==='realizado' && cashDate(e)<from)).balance;
- const period = summarizeFinancialEntries(entries.filter(e => cashDate(e)>=from && cashDate(e)<=to));
- return {opening, closing:Math.round((opening+period.balance)*100)/100,
- projectedClosing:Math.round((opening+period.projectedBalance)*100)/100};
+export function forecastDate(entry: FinancialEntry, today: string) {
+  const date = cashDate(entry);
+  return entry.status === 'previsto' && date < today ? today : date;
+}
+
+export function affectsBankCash(entry: FinancialEntry, bankIds: Set<string>) {
+  return entry.status === 'previsto' || bankIds.has(entry.bankId || '');
+}
+
+export function cashPosition(entries: FinancialEntry[], from: string, to: string, today: string) {
+  let opening = 0, closing = 0, projectedClosing = 0;
+  for (const entry of entries) {
+    const date = forecastDate(entry, today);
+    if (date > to) continue;
+    const signed = Math.round(entryValue(entry) * 100) * (entry.kind === 'receita' ? 1 : -1);
+    projectedClosing += signed;
+    if (entry.status === 'realizado') {
+      closing += signed;
+      if (date < from) opening += signed;
+    }
+  }
+  return { opening: opening / 100, closing: closing / 100, projectedClosing: projectedClosing / 100 };
 }
 
 // Each installment belongs to its month from the purchase date. The invoice

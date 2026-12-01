@@ -20,14 +20,14 @@ test('bank adjustment is carried into later months and card purchases debit only
  const adjustment=adjustmentEntry({id:'adjustment',bank_id:'bank',amount:1000,date:'2026-09-30',notes:''});
  const purchase={kind:'despesa',status:'previsto',amount:300,date:'2026-10-05',bankId:null};
  assert.equal(summarizeBank([adjustment,purchase],'bank').balance,1000);
- assert.deepEqual(cashPosition([adjustment,purchase],'2026-10-01','2026-10-31'),{opening:1000,closing:1000,projectedClosing:700});
+ assert.deepEqual(cashPosition([adjustment,purchase],'2026-10-01','2026-10-31', '2026-10-01'),{opening:1000,closing:1000,projectedClosing:700});
  const paid={...purchase,status:'realizado',bankId:'bank',paidDate:'2026-11-02'};
  assert.equal(cashDate(paid),'2026-11-02');
- assert.equal(cashPosition([adjustment,paid],'2026-10-01','2026-10-31').closing,1000);
- assert.equal(cashPosition([adjustment,paid],'2026-11-01','2026-11-30').closing,700);
+ assert.equal(cashPosition([adjustment,paid],'2026-10-01','2026-10-31', '2026-10-01').closing,1000);
+ assert.equal(cashPosition([adjustment,paid],'2026-11-01','2026-11-30', '2026-11-01').closing,700);
  assert.equal(summarizeBank([adjustment,paid],'bank').balance,700);
  const down=adjustmentEntry({id:'2',bank_id:'bank',amount:-100,date:'2026-11-10',notes:''});
- assert.equal(cashPosition([adjustment,paid,down],'2026-12-01','2026-12-31').opening,600);
+ assert.equal(cashPosition([adjustment,paid,down],'2026-12-01','2026-12-31', '2026-12-01').opening,600);
 });
 
 test('classifying an existing adjustment changes its labels and keeps a single bank movement',()=>{

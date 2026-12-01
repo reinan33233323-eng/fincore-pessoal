@@ -24,6 +24,7 @@ import {
   saveAdjustmentLabels,
   saveRemoteCounterparty,
   saveRemoteEntries,
+  saveRemoteSettlement,
   setRemoteCounterpartyArchived,
 } from "../lib/bridge";
 import { addMonthsClamped, changedSeriesFields, seriesDueDate } from "../lib/seriesDates";
@@ -39,6 +40,7 @@ import ControlCardSpending from "./ControlCardSpending";
 import EntryMarkers from "./EntryMarkers";
 import AdjustmentEditor from "./AdjustmentEditor";
 import CategoryPicker from "./CategoryPicker";
+import SettlementDialog from "./SettlementDialog";
 import { settlementDate } from "../lib/settlement";
 import Transactions from "./Transactions";
 import ScopeDialog from "./RecurrenceScopeDialog";
@@ -53,7 +55,7 @@ import CreditCards from "./CreditCards";
 import QuickEntry, { type QuickDraft } from "./QuickEntry";
 import { quickBankEntry, quickCardData } from "../lib/quickEntry";
 import { adjustmentEntry, cardPaymentEntries, invoiceDate, invoiceCycle, type BalanceAdjustment, type CardPayment, type CreditCard as PersonalCreditCard } from "../lib/credit";
-import { reportingDate, reportingPeriod, cashDate, cashPosition } from "../lib/finance";
+import { affectsBankCash, reportingDate, reportingPeriod, cashDate, cashPosition } from "../lib/finance";
 import { entryValue, summarizeFinancialEntries, summarizeBank, localDateKey, localMonthKey } from "../lib/finance";
 import { snapshotFile, unreadableFileMessage } from "../lib/files";
 import { ICON_ACCEPT, imageToIcon } from "../lib/iconImage";
@@ -149,7 +151,7 @@ type Entry = {
 // Busca sem diferenciar acentos nem maiúsculas ("divida" acha "Dívida").
 // Partial invoice payments; an older database without the table simply has none.
 const readCardPayments = () =>
-  readAuthenticatedRows<CardPayment>("card_invoice_payments", "paid_date.asc").catch(() => [] as CardPayment[]);
+  readAuthenticatedRows<CardPayment>("card_invoice_payments", "paid_date.asc", true);
 const normalizeSearch = (text: string) =>
   text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR").trim();
 // Valor que efetivamente saiu/entrou: numa despesa já paga, soma os juros e
@@ -2230,11 +2232,12 @@ function Entries({
                 <p className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-zinc-500">
                   <span
                     className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${late ? "bg-red-50 text-red-700 ring-1 ring-red-100" : "bg-zinc-100 text-zinc-600"}`}
-                    title={late ? "Vencido e ainda não pago" : "Data de vencimento"}
+                    title={x.status === "realizado" ? "Data da baixa" : late ? "Vencido e ainda não pago" : "Data de vencimento"}
                   >
                     <CalendarClock className="h-3 w-3" />
-                    {new Date(`${x.date}T12:00:00`).toLocaleDateString("pt-BR")}
+                    {new Date(`${cashDate(x)}T12:00:00`).toLocaleDateString("pt-BR")}
                   </span>
+                  {cashDate(x) !== x.date && <span>Vencimento em {new Date(`${x.date}T12:00:00`).toLocaleDateString("pt-BR")}</span>}
                   <span className="truncate">{x.category}</span>
                   {x.beneficiary?.trim() && <span className="truncate text-zinc-400">· {x.beneficiary.trim()}</span>}
                   {bank && <span className="inline-flex items-center gap-1 text-zinc-400">· <BankLogo name={bank} className="h-4 w-4 rounded-[5px] text-[7px]" />{bank}</span>}
@@ -2261,8 +2264,8 @@ function Entries({
               <div className="flex shrink-0 items-center gap-0.5">
                 <button
                   onClick={() => settle(x)}
-                  title={x.balanceAdjustment ? "Editar saldo" : x.creditCardId ? "Ver fatura" : x.status === "realizado" ? "Realizado · clique para reverter" : x.kind === "despesa" ? "Dar baixa" : "Receber"}
-                  aria-label={x.balanceAdjustment ? "Editar saldo" : x.creditCardId ? "Ver fatura" : x.status === "realizado" ? "Reverter baixa" : x.kind === "despesa" ? "Dar baixa" : "Receber"}
+                  title={x.balanceAdjustment ? "Editar saldo" : x.creditCardId ? "Ver fatura" : x.status === "realizado" ? "Realizado · editar data ou reverter baixa" : x.kind === "despesa" ? "Dar baixa" : "Receber"}
+                  aria-label={x.balanceAdjustment ? "Editar saldo" : x.creditCardId ? "Ver fatura" : x.status === "realizado" ? "Editar baixa" : x.kind === "despesa" ? "Dar baixa" : "Receber"}
                   className={`rounded-full p-2 ${x.status === "realizado" ? "bg-emerald-500 text-white shadow-[0_6px_14px_-6px_rgba(16,185,129,0.9)] hover:bg-emerald-600" : "text-zinc-400 ring-1 ring-inset ring-zinc-200 hover:bg-emerald-50 hover:text-emerald-600 hover:ring-emerald-200"}`}
                 >
                   <CheckCircle2 className="h-4 w-4" />
@@ -2609,16 +2612,17 @@ function Reports({
   const [category, setCategory] = useState("Todos");
   const [kind, setKind] = useState<Kind | "todos">(incomeVisible ? "todos" : "despesa");
   const [counterparty, setCounterparty] = useState("Todos");
-  const [drill, setDrill] = useState<{ title: string; items: Entry[] } | null>(null);
+  const [drill, setDrill] = useState<{ title: string; items: Entry[]; cash: boolean } | null>(null);
   useEffect(() => {
     if (!drill) return;
     const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setDrill(null); };
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
   }, [drill]);
-  const openDrill = (title: string, items: Entry[]) => {
+  const openDrill = (title: string, items: Entry[], cash = false) => {
     if (!items.length) return;
-    setDrill({ title, items: [...items].sort((a, b) => reportingDate(b).localeCompare(reportingDate(a))) });
+    const dateOf = cash ? cashDate : reportingDate;
+    setDrill({ title, cash, items: [...items].sort((a, b) => dateOf(b).localeCompare(dateOf(a))) });
   };
   const counterpartyOptions = contacts
     .filter((contact) =>
@@ -2626,16 +2630,17 @@ function Reports({
       (kind === "todos" || contact.kind === kind),
     )
     .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
-  const cashEntries = balanceCardEntries(cardForecastBankEntries(entries,banks,cards),cards);
-  const periodEntries = reportingPeriod(entries, from, to).filter(
-    (entry) =>
-      (unit === "Todos" || entry.unit === unit) &&
-      (account === "Todos" || (entry.bankId || "__unassigned__") === account) &&
-      (category === "Todos" || entry.category === category) &&
-      (kind === "todos" || entry.kind === kind) &&
-      (counterparty === "Todos" ||
-        contactIdentity(entry.kind, entry.unit, entry.beneficiary || "") === counterparty),
-  );
+  const todayKey = localDateKey(today);
+  const matchesFilters = (entry: Entry) =>
+    (unit === "Todos" || entry.unit === unit) &&
+    (account === "Todos" || (entry.bankId || "__unassigned__") === account) &&
+    (category === "Todos" || entry.category === category) &&
+    (kind === "todos" || entry.kind === kind) &&
+    (counterparty === "Todos" || contactIdentity(entry.kind, entry.unit, entry.beneficiary || "") === counterparty);
+  const bankIds = new Set(banks.map(bank => bank.id));
+  const cashEntries = balanceCardEntries(cardForecastBankEntries(entries,banks,cards),cards)
+    .filter(entry => affectsBankCash(entry, bankIds) && matchesFilters(entry));
+  const periodEntries = reportingPeriod(entries.filter(entry => !entry.cardPayment), from, to).filter(matchesFilters);
   const filtered = balanceCardEntries(periodEntries,cards);
   const controlSpending = controlCardEntries(periodEntries,cards);
   const total = (entryKind: Kind, status?: Entry["status"]) =>
@@ -2645,7 +2650,7 @@ function Reports({
           entry.kind === entryKind && (!status || entry.status === status),
       )
       .reduce((sum, entry) => sum + entryValue(entry), 0);
-  const reportPosition = cashPosition(cashEntries.filter(e => (unit === "Todos" || e.unit === unit) && (account === "Todos" || (e.bankId || "__unassigned__") === account) && (category === "Todos" || e.category === category) && (kind === "todos" || e.kind === kind) && (counterparty === "Todos" || contactIdentity(e.kind,e.unit,e.beneficiary||"") === counterparty)),from,to);
+  const reportPosition = cashPosition(cashEntries, from, to, todayKey);
   const income = total("receita");
   const expense = total("despesa");
   const pendingPay = total("despesa", "previsto");
@@ -2660,7 +2665,6 @@ function Reports({
     );
   const dateLabel = (value: string) =>
     new Date(`${value}T12:00:00`).toLocaleDateString("pt-BR");
-  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
   const realizedIncome = total("receita", "realizado");
   const realizedExpense = total("despesa", "realizado");
   const overduePay = filtered
@@ -2756,7 +2760,8 @@ function Reports({
   );
   const accountRows = [...banks.map(bank => ({ id: bank.id, name: bank.name })), { id: "__unassigned__", name: "Sem conta bancária informada" }]
     .filter(item => account === "Todos" || item.id === account)
-    .map(item => ({ ...item, balance: cashPosition(cashEntries.filter(e => (e.bankId || "__unassigned__") === item.id && (unit === "Todos" || e.unit === unit) && (category === "Todos" || e.category === category) && (kind === "todos" || e.kind === kind) && (counterparty === "Todos" || contactIdentity(e.kind,e.unit,e.beneficiary||"") === counterparty)),from,to).closing }));
+    .map(item => ({ ...item, balance: cashPosition(cashEntries.filter(entry =>
+      (entry.bankId || "__unassigned__") === item.id), from, to, todayKey).closing }));
   return (
     <section className="space-y-4">
       <div><h2 className="text-[1.65rem] font-semibold leading-tight tracking-[-0.035em] text-[#191918]">Relatórios</h2><p className="fc-sub mt-1 max-w-3xl">Compras no cartão entram pela data da compra, mesmo quando a fatura vence depois. Compras parceladas entram uma parcela por mês, a partir da data da compra; assinaturas entram a cada cobrança. Saldos bancários e vencimentos seguem o fluxo de caixa.</p></div>
@@ -2903,7 +2908,7 @@ function Reports({
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h2 className="fc-h">Receitas e consumo no período</h2>
-            <p className="mt-2 text-xs text-zinc-600">Caixa por vencimento/pagamento — Saldo anterior: {fmt(reportPosition.opening)} · Saldo final realizado: {fmt(reportPosition.closing)} · Saldo final previsto: {fmt(reportPosition.projectedClosing)}</p>
+            <p className="mt-2 text-xs text-zinc-600">Saldo realizado antes do período: {fmt(reportPosition.opening)} · Saldo final realizado: {fmt(reportPosition.closing)} · Saldo final previsto: {fmt(reportPosition.projectedClosing)}</p>
             <p className="fc-sub mt-1">
               {shortPeriod ? "Visão semanal" : "Visão mensal"} · Passe o mouse nas barras para ver os valores.
             </p>
@@ -3131,7 +3136,7 @@ function Reports({
             <button
               key={item.id}
               type="button"
-              onClick={() => openDrill(item.name, pick((e) => (e.bankId || "__unassigned__") === item.id && e.status === "realizado"))}
+              onClick={() => openDrill(item.name, cashEntries.filter(e => (e.bankId || "__unassigned__") === item.id && e.status === "realizado" && cashDate(e) >= from && cashDate(e) <= to), true)}
               onPointerMove={spot}
               className="fc-spot fc-lift group flex flex-col rounded-2xl bg-zinc-50 p-4 text-left ring-1 ring-zinc-100 hover:bg-white hover:shadow-md"
             >
@@ -3174,7 +3179,7 @@ function Reports({
                       <EntryMarkers entry={entry}/>
                     </p>
                     <p className="truncate text-[11px] text-zinc-400">
-                      <b className="text-xs font-extrabold text-zinc-800">{dateLabel(reportingDate(entry))}</b> · {entry.unit} · {entry.category}
+                      <b className="text-xs font-extrabold text-zinc-800">{dateLabel(drill.cash ? cashDate(entry) : reportingDate(entry))}</b> · {entry.unit} · {entry.category}
                     </p>
                     {entry.beneficiary?.trim() && (
                       <p className="truncate text-[11px] text-zinc-500">
@@ -3262,6 +3267,7 @@ function App() {
     [banksReady, setBanksReady] = useState(false),
     [cards, setCards] = useState<PersonalCreditCard[]>([]),
     [cardFocus, setCardFocus] = useState<{cardId:string;month:string}|null>(null),
+    [settling, setSettling] = useState<Entry | null>(null),
     [editingAdjustment, setEditingAdjustment] = useState<BalanceAdjustment | null>(null),
     [adjustments, setAdjustments] = useState<BalanceAdjustment[]>([]),
     [cardPayments, setCardPayments] = useState<CardPayment[]>([]),
@@ -3438,19 +3444,13 @@ function App() {
         } catch (centerError) {
           console.info("Fincore: cadastro de centros ainda indisponível", centerError);
         }
-        let bankRows: Bank[] = [];
-        let bankTableAvailable = false;
-        try {
-          bankRows = await readAuthenticatedRows<Bank>("banks", "name.asc");
-          bankTableAvailable = true;
-        } catch (bankError) {
-          console.info("Fincore: cadastro de bancos ainda indisponível", bankError);
-        }
         // Keep recurring series alive without pre-creating decades of records.
         // Only missing months inside the rolling three-year window are written.
-        const [cardRows, adjustmentRows] = await Promise.all([
+        const [cardRows, adjustmentRows, bankRows, paymentRows] = await Promise.all([
           readAuthenticatedRows<PersonalCreditCard>("credit_cards", "name.asc"),
           readAuthenticatedRows<BalanceAdjustment>("bank_balance_adjustments", "date.asc"),
+          readAuthenticatedRows<Bank>("banks", "name.asc"),
+          readCardPayments(),
         ]);
         const projectedEntries = nextRecurringEntries(loadedEntries,cardRows);
         let entriesToShow = loadedEntries;
@@ -3470,15 +3470,14 @@ function App() {
           }
         }
         if (!active) return;
-        setCards(cardRows); setAdjustments(adjustmentRows); setCardPayments(await readCardPayments());
-        if (!active) return;
+        setCards(cardRows); setAdjustments(adjustmentRows); setCardPayments(paymentRows);
         setEntries(entriesToShow);
         setSavedContacts(contactRows);
         setContactsTableReady(contactTableAvailable);
         setCenters(centerTableAvailable ? centerRows.map(costCenterVisual) : []);
         setCenterTableReady(centerTableAvailable);
         setBanks(bankRows);
-        setBanksReady(bankTableAvailable);
+        setBanksReady(true);
         setCategories(categoryRows);
         setDataReady(true);
       } catch (error) {
@@ -3503,7 +3502,7 @@ function App() {
       busy = true;
       setRefreshing(true);
       try {
-        const [rows, categoryRows, centerRows, bankRows, contactRows, profileRows, cardRows, adjustmentRows] = await Promise.all([
+        const [rows, categoryRows, centerRows, bankRows, contactRows, profileRows, cardRows, adjustmentRows, paymentRows] = await Promise.all([
           readAuthenticatedRows<any>("entries", "date.desc"),
           readAuthenticatedRows<Category>("categories"),
           centerTableReady ? readAuthenticatedRows<CostCenterRow>("cost_centers") : Promise.resolve(null),
@@ -3512,6 +3511,7 @@ function App() {
           readAuthenticatedRows<any>("profiles"),
           readAuthenticatedRows<PersonalCreditCard>("credit_cards", "name.asc"),
           readAuthenticatedRows<BalanceAdjustment>("bank_balance_adjustments", "date.asc"),
+          readCardPayments(),
         ]);
         if (cancelled) return;
         setEntries(rows.map((row: any) => ({
@@ -3521,8 +3521,7 @@ function App() {
           invoiceAdjustment: row.invoice_adjustment, creditCardId: row.credit_card_id, invoiceMonth: row.invoice_month, cardPurchaseDate:row.purchase_date, cardInstallmentOffset:row.card_installment_offset,
         })) as Entry[]);
         setCards(cardRows); setAdjustments(adjustmentRows);
-        const paymentRows = await readCardPayments();
-        if (!cancelled) setCardPayments(paymentRows);
+        setCardPayments(paymentRows);
         setCategories(categoryRows);
         if (centerRows) setCenters(centerRows.map(costCenterVisual));
         if (bankRows) setBanks(bankRows);
@@ -3719,7 +3718,7 @@ function App() {
     ),
     cashVisible = cardForecastBankEntries(visible,banks,cards),
     balanceVisible = balanceCardEntries(cashVisible,cards),
-    invoiceDisplay = cardInvoices(balanceVisible,cards),
+    invoiceDisplay = cardInvoices(balanceVisible,cards,true),
     monthCashForecast = buildCashFlow(cashVisible,banks.map(bank=>bank.id),cards,key,1,today),
     monthCashSummary = summarizeCashMonth(monthCashForecast.months[0]),
     monthCashClosing = monthCashSummary.closing,
@@ -3733,7 +3732,7 @@ function App() {
     spendingCurrent = reportingPeriod(visible.filter((x) => !x.cardPayment && !x.invoiceAdjustment), `${key}-01`, localDateKey(new Date(month.getFullYear(), month.getMonth()+1, 0))),
     current = balanceCardEntries(spendingCurrent,cards),
     controlCurrent = controlCardEntries(spendingCurrent,cards),
-    currentDisplay = cardInvoices(cashCurrent,cards),
+    currentDisplay = cardInvoices(cashCurrent,cards,true),
     localDate = (d: Date) =>
       `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`,
     todayStr = localDate(new Date()),
@@ -3822,16 +3821,17 @@ function App() {
   };
   const drillTo = (title: string, items: Entry[], seeAll?: () => void, subtitle?: string) => setDashDrill({ title, items, seeAll, subtitle });
   const refreshPersonal = async () => {
-    const [rows, adjustmentRows, bankRows, cardRows] = await Promise.all([
+    const [rows, adjustmentRows, bankRows, cardRows, paymentRows] = await Promise.all([
       readAuthenticatedRows<any>("entries", "date.desc"),
       readAuthenticatedRows<BalanceAdjustment>("bank_balance_adjustments", "date.asc"),
       readAuthenticatedRows<Bank>("banks", "name.asc"),
       readAuthenticatedRows<PersonalCreditCard>("credit_cards", "name.asc"),
+      readCardPayments(),
     ]);
     setEntries(rows.map(row => ({...row, amount:Number(row.amount), juros:Number(row.juros||0), discount:Number(row.discount||0),
       paidDate:row.paid_date, bankId:row.bank_id, seriesId:row.series_id, invoiceAdjustment:row.invoice_adjustment, creditCardId:row.credit_card_id, invoiceMonth:row.invoice_month, cardPurchaseDate:row.purchase_date, cardInstallmentOffset:row.card_installment_offset})));
     setAdjustments(adjustmentRows); setBanks(bankRows); setCards(cardRows);
-    setCardPayments(await readCardPayments());
+    setCardPayments(paymentRows);
     setSyncVersion(v=>v+1);
   };
   const refreshContacts = async () => {
@@ -3976,17 +3976,9 @@ function App() {
       await finishReplacing();
       void refreshContacts();
     },
-    settle = async (x: Entry) => {
+    settle = (x: Entry) => {
       if (x.balanceAdjustment || x.creditCardId || x.cardPayment) { openFinancialEntry(x); return; }
-      const becomingPaid = x.status !== "realizado";
-      const updated = {
-        ...x,
-        status: becomingPaid ? "realizado" : "previsto",
-        // Settlement is a new cash movement today; reversal clears its date.
-        paidDate: becomingPaid ? todayStr : null,
-      } as Entry;
-      await saveRemoteEntries([updated]);
-      setEntries((old) => old.map((v) => (v.id === x.id ? updated : v)));
+      setSettling(x);
     },
     remove = async (x: Entry, scope: "one" | "series" = "one") => {
       const removed = seriesTargets(entries,x,scope);
@@ -4373,11 +4365,11 @@ function App() {
                   <article className="fc-card-ink fc-grain relative overflow-hidden p-6" aria-label="Posição de caixa mensal">
                     <div className="relative z-[1] flex flex-wrap items-start justify-between gap-4">
                       <div>
-                        <p className="text-xs font-medium text-white/55">Saldo final previsto do mês</p>
+                        <p className="text-xs font-medium text-white/55">{key<today.slice(0,7)?"Saldo de fechamento do mês":"Saldo final previsto do mês"}</p>
                         <button type="button" title="Ver este mês no fluxo de caixa" onClick={() => setScreen("fluxo")} className={`group mt-1 flex items-center gap-2 text-left text-[2.6rem] font-semibold leading-none tracking-[-0.045em] ${monthCashSummary.closing < 0 ? "text-red-400" : "text-white"}`}>
                           <Money value={monthCashSummary.closing} /><ChevronRight className="h-6 w-6 text-white/30 transition-all group-hover:translate-x-1 group-hover:text-white" />
                         </button>
-                        <p className="mt-3 text-xs text-white/50">Movimentação líquida prevista no mês: <b className={`font-medium ${monthCashSummary.movement < 0 ? "text-red-300" : "text-emerald-300"}`}>{fmt(monthCashSummary.movement)}</b></p>
+                        <p className="mt-3 text-xs text-white/50">{key<today.slice(0,7)?"Movimentação líquida no mês":"Movimentação líquida prevista no mês"} <b className={`font-medium ${monthCashSummary.movement < 0 ? "text-red-300" : "text-emerald-300"}`}>{fmt(monthCashSummary.movement)}</b></p>
                       </div>
                       <div className="grid grid-cols-2 gap-2 text-xs">
                         <button type="button" title="Abrir fluxo de caixa" onClick={() => setScreen("fluxo")} className="rounded-2xl bg-white/[0.06] px-4 py-3 text-left ring-1 ring-white/10 hover:bg-white/[0.12]"><p className="text-white/50">Saldo inicial do mês</p><b className="mt-1 block text-sm font-semibold"><Money value={monthCashSummary.opening} /></b></button>
@@ -4527,7 +4519,7 @@ function App() {
                     </div>
                     <div className="divide-y divide-zinc-100">
                       {banks.map(bank => { const data = summarizeBank(balanceVisible.filter(e => cashDate(e) <= today), bank.id); return (
-                        <button type="button" key={bank.id} onClick={() => drillTo(`${bank.name} · ${labelMonth(month)}`, cardInvoices(balanceCardEntries(cashCurrent,cards),cards).filter((x) => x.bankId === bank.id), () => setScreen("contas"), `Saldo atual ${fmt(data.balance)}`)} className="group -mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-xl px-2 py-3 text-left hover:bg-zinc-50">
+                        <button type="button" key={bank.id} onClick={() => drillTo(`${bank.name} · ${labelMonth(month)}`, currentDisplay.filter((x) => x.bankId === bank.id), () => setScreen("contas"), `Saldo atual ${fmt(data.balance)}`)} className="group -mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-xl px-2 py-3 text-left hover:bg-zinc-50">
                           <BankLogo name={bank.name} className="h-10 w-10 text-base transition-transform duration-300 group-hover:scale-105" />
                           <span className="min-w-0 flex-1">
                             <span className="block truncate text-sm font-medium text-[#191918]">{bank.name}</span>
@@ -4676,11 +4668,7 @@ function App() {
             />
           ) : screen === "relatorios" ? (
             <Reports
-              entries={[...entries, ...adjustmentEntries].filter(
-                (entry) =>
-                  currentUser.role === "master" ||
-                  currentUser.units.includes(entry.unit),
-              )}
+              entries={visible}
               banks={banks}
               cards={cards}
               allowedUnits={allowedUnits}
@@ -4823,6 +4811,16 @@ function App() {
           )}
         </div>
       </main>
+      {settling && <SettlementDialog key={settling.id} entry={settling} banks={banks} today={today}
+        close={() => setSettling(null)}
+        save={async (date, bankId) => {
+          await saveRemoteSettlement(settling, date, bankId);
+          const status = date ? "realizado" as const : "previsto" as const;
+          setEntries(previous => previous.map(entry => entry.id === settling.id
+            ? { ...entry, status, paidDate: date, bankId } : entry));
+          setSettling(null);
+          setSyncVersion(version => version + 1);
+        }} />}
       {editingAdjustment && isMaster && <AdjustmentEditor key={editingAdjustment.id} adjustment={editingAdjustment}
         categories={categories} close={() => setEditingAdjustment(null)}
         save={async (name, categoryId) => {

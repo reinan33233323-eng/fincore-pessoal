@@ -1,7 +1,7 @@
 import { invoiceDate, installmentAmounts, type CreditCard } from './credit.ts';
 import { addDays, nextWeeklyDates } from './recurrence.ts';
 import { addMonthsClamped } from './seriesDates.ts';
-import { entryValue } from './finance.ts';
+import { cashDate, entryValue } from './finance.ts';
 
 export function cardSchedule(data: any, card: CreditCard, parts?: {date:string;amount:string}[]) {
  const parse = (v:string) => Number(v.replaceAll('.','').replace(',','.'));
@@ -25,12 +25,13 @@ export function cardSchedule(data: any, card: CreditCard, parts?: {date:string;a
 }
 
 /** Display one invoice; underlying purchases remain the only financial records. */
-export function cardInvoices<T extends any>(entries: T[], cards: CreditCard[]): T[] {
+export function cardInvoices<T extends any>(entries: T[], cards: CreditCard[], byMovement = false): T[] {
  const groups = new Map<string,any[]>();
  const plain:any[]=[];
  for(const item of entries as any[]) {
   if(!item.creditCardId){plain.push(item);continue;}
-  const key=`${item.creditCardId}:${item.invoiceMonth || item.date.slice(0,7)}`;
+  const invoiceKey=`${item.creditCardId}:${item.invoiceMonth || item.date.slice(0,7)}`;
+  const key=byMovement ? `${invoiceKey}:${cashDate(item)}:${item.status}:${item.bankId||''}` : invoiceKey;
   groups.set(key,[...(groups.get(key)||[]),item]);
  }
  for(const [key,rows] of groups) {
@@ -38,9 +39,10 @@ export function cardInvoices<T extends any>(entries: T[], cards: CreditCard[]): 
   const paid=rows.filter(e=>e.status==='realizado').reduce((s,e)=>s+Math.round(entryValue(e)*100),0)/100;
   const pending=rows.filter(e=>e.status==='previsto').reduce((s,e)=>s+Math.round(entryValue(e)*100),0)/100;
   const units=[...new Set(rows.map(e=>e.unit))];
-  const unsettled=rows.some(e=>e.status==='previsto'&&!e.cardPayment);
+  const bankIds=new Set(rows.map(e=>e.bankId||null));
+  const unsettled=rows.some(e=>e.status==='previsto'&&(byMovement||!e.cardPayment));
   plain.push({...sample,id:`invoice:${key}`,seriesId:undefined,recurrence:'nenhuma',installment:undefined,
-   amount:Math.round((paid+pending)*100)/100,juros:0,discount:0,status:unsettled?'previsto':'realizado',paidDate:unsettled?null:rows.map(e=>e.paidDate||e.date).sort().at(-1),bankId:[...new Set(rows.filter(e=>e.status==='realizado').map(e=>e.bankId))].length===1?rows.find(e=>e.status==='realizado')?.bankId:null,
+   amount:Math.round((paid+pending)*100)/100,juros:0,discount:0,status:unsettled?'previsto':'realizado',paidDate:unsettled?null:rows.map(e=>e.paidDate||e.date).sort().at(-1),bankId:bankIds.size===1?sample.bankId||null:null,
    date:[...rows].sort((a,b)=>b.date.localeCompare(a.date))[0].date,
    description:`Fatura ${cards.find(c=>c.id===sample.creditCardId)?.name || 'do cartão'} · ${sample.invoiceMonth || sample.date.slice(0,7)}`,
    category:'Fatura de cartão',unit:units.length===1?units[0]:'Vários centros de custo',beneficiary:'',notes:`${rows.length} compra(s). Detalhes na área do cartão.`,attachments:[],

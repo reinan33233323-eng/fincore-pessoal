@@ -1,5 +1,5 @@
 import { balanceCardEntries } from './cardBalance.ts';
-import { cashDate, entryValue, type FinancialEntry } from './finance.ts';
+import { affectsBankCash, cashDate, entryValue, forecastDate, type FinancialEntry } from './finance.ts';
 import { addDays } from './recurrence.ts';
 import { addMonthsClamped } from './seriesDates.ts';
 
@@ -30,9 +30,9 @@ export function buildCashFlow(entries: Source[], bankIds: string[], cards: {id:s
  balanceCardEntries(entries,cards).forEach((entry,index)=>{
   const settled = entry.status === 'realizado';
   // Unassigned realized entries never changed the balance of a registered account.
-  if(settled && !bankSet.has(entry.bankId || '')) return;
+  if(!affectsBankCash(entry,bankSet)) return;
   const originalDate = cashDate(entry);
-  const date = settled || originalDate >= today ? originalDate : today;
+  const date = forecastDate(entry,today);
   const value = cents(entryValue(entry));
   const signed = entry.kind === 'receita' ? value : -value;
   if(settled && originalDate <= today) actual += signed;

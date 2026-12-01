@@ -15,6 +15,6 @@ export function buildBankForecast(entries:Source[],banks:{id:string;name:string}
  const unassigned=summarize(null,'Sem conta definida',entries.filter(e=>!known.has(e.bankId||'')));
  const total=summarize('total','Total geral',entries);
  const hasUnassigned=buildCashFlow(entries.filter(e=>!known.has(e.bankId||'')),bankIds,cards,month,1,today).months[0].days.some(d=>d.movements.length>0)||unassigned.opening!==0;
- return {month,accounts,unassigned:hasUnassigned?unassigned:null,total};
+ return {month,today,accounts,unassigned:hasUnassigned?unassigned:null,total};
 }
 export type BankForecast=ReturnType<typeof buildBankForecast>;

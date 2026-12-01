@@ -135,6 +135,22 @@ export async function saveRemoteEntries(entries: any[]) {
   );
 }
 
+export async function saveRemoteSettlement(
+  original: { id: string; status: string; paidDate?: string | null; bankId?: string | null },
+  paidDate: string | null,
+  bankId: string | null,
+) {
+  const changed = await withFreshSession(() => {
+    let query = supabase.from("entries").update({
+      status: paidDate ? "realizado" : "previsto", paid_date: paidDate, bank_id: bankId,
+    }).eq("id", original.id).eq("status", original.status);
+    query = original.paidDate ? query.eq("paid_date", original.paidDate) : query.is("paid_date", null);
+    query = original.bankId ? query.eq("bank_id", original.bankId) : query.is("bank_id", null);
+    return query.select("id").maybeSingle();
+  });
+  if (!changed) throw new Error("A baixa mudou. Feche e abra o lançamento novamente para conferir.");
+}
+
 export async function saveRemoteCategory(category: any) {
   if (!uuid(category.id)) return;
   await withFreshSession(() => supabase.from("categories").upsert(category));

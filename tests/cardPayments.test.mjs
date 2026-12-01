@@ -21,7 +21,7 @@ test('a partial payment leaves the bank on its date while the invoice stays open
   assert.equal(invoice.status, 'previsto');
   assert.equal(invoice.amount, 1500);
   // Cash forecast for November: 500 already paid plus 1500 still due, never 2500.
-  assert.equal(cashPosition(all, '2026-11-01', '2026-11-30').projectedClosing, -2000);
+  assert.equal(cashPosition(all, '2026-11-01', '2026-11-30', '2026-11-01').projectedClosing, -2000);
   assert.equal(summarizeFinancialEntries(all.filter((e) => e.status === 'previsto')).pay, 1500);
 });
 
@@ -30,8 +30,8 @@ test('settling the invoice charges the bank only what remained after partial pay
   const payments = cardPaymentEntries([{ ...partial, settled_bank: 'itau', settled_date: '2026-11-20' }], [card]);
   const all = [...settledPurchases, ...payments];
   assert.equal(summarizeBank(all, 'itau').balance, -2000);
-  assert.equal(cashPosition(all, '2026-11-01', '2026-11-19').closing, -500);
-  assert.equal(cashPosition(all, '2026-11-20', '2026-11-20').closing - cashPosition(all, '2026-11-20', '2026-11-20').opening, -1500);
+  assert.equal(cashPosition(all, '2026-11-01', '2026-11-19', '2026-11-01').closing, -500);
+  assert.equal(cashPosition(all, '2026-11-20', '2026-11-20', '2026-11-20').closing - cashPosition(all, '2026-11-20', '2026-11-20', '2026-11-20').opening, -1500);
   const summary = invoiceMonthSummary(all, 'card', '2026-11');
   assert.deepEqual({ total: summary.total, paid: summary.paid, pending: summary.pending }, { total: 2000, paid: 2000, pending: 0 });
 });
