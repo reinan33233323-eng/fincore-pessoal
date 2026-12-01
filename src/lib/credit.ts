@@ -12,7 +12,7 @@ export function installmentAmounts(total: number, count: number) {
  if (!Number.isSafeInteger(count) || count<1 || !Number.isSafeInteger(cents) || (cents<0 || (cents>0 && cents<count))) throw new Error('Valor ou parcelas inválidos.');
  return Array.from({length:count},(_,i)=>(Math.floor(cents/count)+(i<cents%count?1:0))/100);
 }
-export type BalanceAdjustment = {id:string;bank_id:string;amount:number;date:string;notes:string;description?:string|null;category_id?:string|null};
+export type BalanceAdjustment = {id:string;bank_id:string;amount:number;date:string;notes:string;description?:string|null;category_id?:string|null;balance_reference?:boolean};
 export function adjustmentEntry(row: BalanceAdjustment, category?: {name:string; unit:string}) {
  return {id:row.id,kind:Number(row.amount)>0?'receita' as const:'despesa' as const,status:'realizado' as const,
  amount:Math.abs(Number(row.amount)),date:row.date,paidDate:row.date,bankId:row.bank_id,

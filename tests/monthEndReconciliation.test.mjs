@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { affectsBankCash, cashDate, cashPosition } from '../src/lib/finance.ts';
-import { buildCashFlow, summarizeCashMonth } from '../src/lib/cashFlow.ts';
+import { affectsBankCash, cashDate, cashPosition, summarizeBank } from '../src/lib/finance.ts';
+import { buildCashFlow, summarizeCashMonth, cashMovementRows } from '../src/lib/cashFlow.ts';
 import { buildBankForecast } from '../src/lib/bankForecast.ts';
 import { cardForecastBankEntries } from '../src/lib/cardForecastBank.ts';
 import { balanceCardEntries } from '../src/lib/cardBalance.ts';
@@ -85,4 +85,57 @@ test('settlements from one invoice remain visible on each movement date and in e
     ['2028-03-01', 'b', 'realizado', 20.57],
     ['2028-03-08', 'a', 'previsto', 14.52],
   ]);
+});
+
+test('past-month pending forecast starts from current funds and includes only open items due in that month', () => {
+  const base = [{ bank_id: 'a', date: today, amount: '300.08' }];
+  const pending = row('monthly', 250.11, '2028-02-29', { status: 'previsto' });
+  const entries = [
+    row('opening', 120.25, '2028-02-01'), pending,
+    row('older', 600, '2028-01-31', { status: 'previsto' }),
+    row('future', 40, '2028-03-30', { status: 'previsto' }),
+    row('bill', 15.02, '2028-02-14', { status: 'previsto', kind:'despesa' }),
+    row('other account', 23.99, '2028-02-14', { status:'previsto', bankId:'b' }),
+    row('control card', 950, '2028-02-15', { status:'previsto', kind:'despesa', creditCardId:'control' }),
+  ];
+  const cards = [{id:'control', name:'Controle', include_in_balance:false}];
+  const calc = rows => buildBankForecast(rows,banks,cards,'2028-02',today,base);
+  const forecast = calc(entries);
+  const account = forecast.accounts[0];
+  assert.equal(account.closing, 120.25);
+  assert.equal(account.actual, 420.33);
+  assert.deepEqual(account.pending, { receive:250.11, pay:15.02, balance:655.42 });
+  assert.equal(forecast.total.pending.balance,679.41);
+  const received = calc(entries.map(entry => entry===pending ? {...entry,status:'realizado',paidDate:today} : entry));
+  assert.equal(received.accounts[0].actual,670.44);
+  assert.equal(received.accounts[0].pending.balance,account.pending.balance);
+  assert.equal(received.accounts[0].closing,account.closing);
+});
+
+test('a dated bank reference changes only balances, never income, adjustments, activity or other accounts', () => {
+  const entries = [
+    row('start',218.44,'2028-01-15'),
+    row('before',10.22,'2028-02-02', {kind:'despesa'}),
+    row('after',15,'2028-02-18', {kind:'despesa'}),
+  ];
+  const bases = [{bank_id:'a',date:'2028-02-13',amount:'120.08'}];
+  const flow = buildCashFlow(entries, ids, [], '2028-02', 2, today, bases);
+  const feb = flow.months[0];
+  assert.equal(feb.income,0);
+  assert.equal(feb.expense,25.22);
+  assert.equal(feb.adjustment,0);
+  assert.equal(feb.opening,218.44);
+  assert.equal(feb.closing,313.30);
+  assert.equal(flow.months[1].opening,313.30);
+  assert.equal(feb.days[12].movements.length,0);
+  assert.deepEqual(cashMovementRows(feb).map(m=>m.balance),[208.22,313.30]);
+  assert.equal(summarizeCashMonth(feb).movement,-25.22);
+  const report=cashPosition(entries,'2028-02-01','2028-02-29',today,bases);
+  assert.equal(report.closing,feb.closing);
+  const bank=summarizeBank(entries,'a',bases,today);
+  assert.equal(bank.income,218.44);
+  assert.equal(bank.count,3);
+  assert.equal(bank.balance,313.30);
+  assert.equal(summarizeBank(entries,'b',bases,today).balance,0);
+  assert.equal(cashPosition(entries,'2028-01-01','2028-01-31',today,bases).closing,218.44);
 });

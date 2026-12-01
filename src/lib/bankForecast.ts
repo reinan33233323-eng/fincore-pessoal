@@ -1,20 +1,29 @@
-import {cardForecastBankEntries} from './cardForecastBank.ts';
-import {buildCashFlow} from './cashFlow.ts';
+import { cardForecastBankEntries } from './cardForecastBank.ts';
+import { balanceCardEntries } from './cardBalance.ts';
+import { buildCashFlow } from './cashFlow.ts';
+import { pendingPeriodBalance, type BankReference } from './finance.ts';
 
-type Source=Parameters<typeof buildCashFlow>[0][number];
-type Card=Parameters<typeof buildCashFlow>[2][number];
-/** Partition the same cash ledger by bank, including unassigned forecasts explicitly. */
-export function buildBankForecast(entries:Source[],banks:{id:string;name:string}[],cards:Card[],month:string,today:string){
- entries=cardForecastBankEntries(entries,banks,cards);
- const bankIds=banks.map(b=>b.id),known=new Set(bankIds);
- const summarize=(id:string|null,name:string,rows:Source[])=>{
-  const flow=buildCashFlow(rows,bankIds,cards,month,1,today),m=flow.months[0];
-  return {id,name,actual:flow.actual,opening:m.opening,income:Math.round((m.income+m.pendingIncome)*100)/100,expense:Math.round((m.expense+m.pendingExpense)*100)/100,adjustment:m.adjustment,closing:m.closing};
- };
- const accounts=banks.map(bank=>summarize(bank.id,bank.name,entries.filter(e=>e.bankId===bank.id)));
- const unassigned=summarize(null,'Sem conta definida',entries.filter(e=>!known.has(e.bankId||'')));
- const total=summarize('total','Total geral',entries);
- const hasUnassigned=buildCashFlow(entries.filter(e=>!known.has(e.bankId||'')),bankIds,cards,month,1,today).months[0].days.some(d=>d.movements.length>0)||unassigned.opening!==0;
- return {month,today,accounts,unassigned:hasUnassigned?unassigned:null,total};
+type Source = Parameters<typeof buildCashFlow>[0][number];
+type Card = Parameters<typeof buildCashFlow>[2][number];
+
+export function buildBankForecast(entries: Source[], banks: {id:string;name:string}[], cards: Card[], month: string, today: string, references: BankReference[] = []) {
+ const rows = balanceCardEntries(cardForecastBankEntries(entries, banks, cards), cards);
+ const bankIds = banks.map(bank => bank.id);
+ const known = new Set(bankIds);
+ function summarize(id: string | null, name: string, items: Source[], bases: BankReference[]) {
+  const flow = buildCashFlow(items, bankIds, cards, month, 1, today, bases);
+  const m = flow.months[0];
+  const pending = pendingPeriodBalance(items, flow.actual, m.days[0].date, m.days.at(-1)!.date);
+  return { id, name, actual: flow.actual, opening: m.opening, closing: m.closing,
+   income: Math.round((m.income + m.pendingIncome)*100)/100,
+   expense: Math.round((m.expense + m.pendingExpense)*100)/100, adjustment: m.adjustment,
+   referenceChange: m.referenceChange, pending,
+   hasActivity: m.opening !== 0 || pending.receive !== 0 || pending.pay !== 0 || m.days.some(day => day.movements.length > 0) };
+ }
+ const accounts = banks.map(bank => summarize(bank.id, bank.name,
+  rows.filter(entry => entry.bankId === bank.id), references.filter(ref => ref.bank_id === bank.id)));
+ const unassigned = summarize(null, 'Sem conta definida', rows.filter(entry => !known.has(entry.bankId || '')), []);
+ const total = summarize('total', 'Total geral', rows, references);
+ return { month, today, accounts, unassigned: unassigned.hasActivity ? unassigned : null, total };
 }
-export type BankForecast=ReturnType<typeof buildBankForecast>;
+export type BankForecast = ReturnType<typeof buildBankForecast>;

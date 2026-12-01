@@ -1,7 +1,7 @@
 import { FormEvent, useState } from "react";
 import { Plus } from "lucide-react";
 import { Bank, deleteBank, saveBank, setBankBalance } from "../lib/bridge";
-import { summarizeBank, cashDate, localDateKey, type FinancialEntry } from "../lib/finance";
+import { summarizeBank, cashDate, localDateKey, type FinancialEntry, type BankReference } from "../lib/finance";
 import { Money, fmt, spot } from "./shared";
 import BankLogo, { BankPicker } from "./BankLogo";
 
@@ -12,7 +12,7 @@ const sortBanks = (list: Bank[]) => [...list].sort((a, b) => a.name.localeCompar
 
 /** Cadastro de bancos (aba Contas). Todos veem; só o Master cadastra/edita. */
 export default function BanksSection({
-  banks,
+  banks, references,
   ready,
   canManage,
   entries,
@@ -21,6 +21,7 @@ export default function BanksSection({
 }: {
   onRefresh: () => Promise<void>;
   banks: Bank[];
+  references: BankReference[];
   ready: boolean;
   canManage: boolean;
   entries: FinancialEntry[];
@@ -144,14 +145,14 @@ export default function BanksSection({
       {canManage && <p className="mb-4 flex gap-2 rounded-2xl bg-white/70 px-4 py-3 text-xs text-zinc-600 ring-1 ring-zinc-200/70">O saldo inclui ajustes, receitas e despesas realizadas até hoje. Editar saldo registra a diferença na data escolhida; ela entra no mês e nos saldos seguintes. Valores negativos são permitidos.</p>}
       {balanceId && <form onSubmit={e=>{e.preventDefault();void adjust();}} className="fc-card fc-menu mb-5 flex flex-wrap items-end gap-3 p-5">
         <label className="text-xs font-bold">Saldo da conta em reais (aceita negativo)<input autoFocus required type="number" step="0.01" value={balance} onChange={e=>setBalance(e.target.value)} className="mt-1 block rounded-xl border p-2"/></label>
-        <label className="text-xs font-bold">Data do saldo<input required type="date" max={today} value={balanceDate} onChange={e=>{setBalanceDate(e.target.value);setBalance(String(summarizeBank(entries.filter(x=>cashDate(x)<=e.target.value),balanceId).balance));}} className="mt-1 block rounded-xl border p-2"/></label>
+        <label className="text-xs font-bold">Data do saldo<input required type="date" max={today} value={balanceDate} onChange={e=>{setBalanceDate(e.target.value);setBalance(String(summarizeBank(entries.filter(x=>cashDate(x)<=e.target.value),balanceId,references,e.target.value).balance));}} className="mt-1 block rounded-xl border p-2"/></label>
         <button disabled={busy} className="rounded-full bg-[#191918] px-4 py-2 hover:bg-black shadow-[0_8px_20px_-10px_rgba(24,24,27,0.8)] text-sm font-bold text-white disabled:opacity-50">Salvar saldo</button><button type="button" disabled={busy} onClick={()=>setBalanceId(null)} className="p-2 text-sm">Cancelar</button>
         <p className="w-full text-xs text-zinc-500">Informe o saldo total correto da conta ao final desta data. O sistema registra somente a diferença, preservando seus lançamentos.</p>
       </form>}
       {error && <p role="alert" className="mb-3 rounded-xl bg-red-50 p-3 text-xs font-bold text-red-700">{error}</p>}
       {ready && (
         <div className="fc-stagger grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {banks.map((bank) => { const summary = summarizeBank(entries.filter(e=>cashDate(e)<=today), bank.id); return (
+          {banks.map((bank) => { const summary = summarizeBank(entries.filter(e=>cashDate(e)<=today), bank.id, references, today); return (
             <article key={bank.id} onPointerMove={spot} className="fc-card fc-spot fc-lift group flex flex-wrap items-start gap-4 p-5 hover:shadow-lg">
               <BankLogo name={editingId === bank.id ? editName : bank.name} className="h-12 w-12 text-lg transition-transform duration-300 group-hover:-rotate-6" />
               <div className="min-w-0 flex-1">

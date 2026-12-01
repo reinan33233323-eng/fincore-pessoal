@@ -55,7 +55,7 @@ import CreditCards from "./CreditCards";
 import QuickEntry, { type QuickDraft } from "./QuickEntry";
 import { quickBankEntry, quickCardData } from "../lib/quickEntry";
 import { adjustmentEntry, cardPaymentEntries, invoiceDate, invoiceCycle, type BalanceAdjustment, type CardPayment, type CreditCard as PersonalCreditCard } from "../lib/credit";
-import { affectsBankCash, reportingDate, reportingPeriod, cashDate, cashPosition } from "../lib/finance";
+import { affectsBankCash, reportingDate, reportingPeriod, cashDate, cashPosition, pendingPeriodBalance, type BankReference } from "../lib/finance";
 import { entryValue, summarizeFinancialEntries, summarizeBank, localDateKey, localMonthKey } from "../lib/finance";
 import { snapshotFile, unreadableFileMessage } from "../lib/files";
 import { ICON_ACCEPT, imageToIcon } from "../lib/iconImage";
@@ -2585,7 +2585,7 @@ function CounterpartyReportPanel({
 }
 
 function Reports({
-  entries,
+  entries, references,
   banks,
   cards = [],
   allowedUnits,
@@ -2594,6 +2594,7 @@ function Reports({
   incomeVisible = true,
 }: {
   entries: Entry[];
+  references: BankReference[];
   banks: Bank[];
   cards?: { id: string; name: string; include_in_balance?: boolean }[];
   allowedUnits: typeof units;
@@ -2650,7 +2651,11 @@ function Reports({
           entry.kind === entryKind && (!status || entry.status === status),
       )
       .reduce((sum, entry) => sum + entryValue(entry), 0);
-  const reportPosition = cashPosition(cashEntries, from, to, todayKey);
+  const reportBases = unit === "Todos" && category === "Todos" && kind === "todos" && counterparty === "Todos"
+    ? references.filter(row => account === "Todos" || row.bank_id === account) : [];
+  const reportPosition = cashPosition(cashEntries, from, to, todayKey, reportBases);
+  const pastProjection = to && to < todayKey ? pendingPeriodBalance(cashEntries,
+    cashPosition(cashEntries, todayKey, todayKey, todayKey, reportBases).closing, from, to) : null;
   const income = total("receita");
   const expense = total("despesa");
   const pendingPay = total("despesa", "previsto");
@@ -2761,7 +2766,7 @@ function Reports({
   const accountRows = [...banks.map(bank => ({ id: bank.id, name: bank.name })), { id: "__unassigned__", name: "Sem conta bancária informada" }]
     .filter(item => account === "Todos" || item.id === account)
     .map(item => ({ ...item, balance: cashPosition(cashEntries.filter(entry =>
-      (entry.bankId || "__unassigned__") === item.id), from, to, todayKey).closing }));
+      (entry.bankId || "__unassigned__") === item.id), from, to, todayKey, reportBases.filter(row => row.bank_id === item.id)).closing }));
   return (
     <section className="space-y-4">
       <div><h2 className="text-[1.65rem] font-semibold leading-tight tracking-[-0.035em] text-[#191918]">Relatórios</h2><p className="fc-sub mt-1 max-w-3xl">Compras no cartão entram pela data da compra, mesmo quando a fatura vence depois. Compras parceladas entram uma parcela por mês, a partir da data da compra; assinaturas entram a cada cobrança. Saldos bancários e vencimentos seguem o fluxo de caixa.</p></div>
@@ -2908,7 +2913,7 @@ function Reports({
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h2 className="fc-h">Receitas e consumo no período</h2>
-            <p className="mt-2 text-xs text-zinc-600">Saldo realizado antes do período: {fmt(reportPosition.opening)} · Saldo final realizado: {fmt(reportPosition.closing)} · Saldo final previsto: {fmt(reportPosition.projectedClosing)}</p>
+            <p className="mt-2 text-xs text-zinc-600">Saldo realizado antes do período: {fmt(reportPosition.opening)} · Saldo final realizado: {fmt(reportPosition.closing)} · {pastProjection ? "Saldo de hoje após pendências do período" : "Saldo final previsto"} {fmt(pastProjection?.balance ?? reportPosition.projectedClosing)}</p>
             <p className="fc-sub mt-1">
               {shortPeriod ? "Visão semanal" : "Visão mensal"} · Passe o mouse nas barras para ver os valores.
             </p>
@@ -3709,7 +3714,8 @@ function App() {
       ? centers
       : centers.filter((unit) => currentUser.units.includes(unit.name));
   const categoryById = new Map(categories.map(category => [category.id, category] as const));
-  const adjustmentEntries = adjustments.map(row => adjustmentEntry(row, categoryById.get(row.category_id ?? "")));
+  const bankReferences = adjustments.filter(row => row.balance_reference && isMaster);
+  const adjustmentEntries = adjustments.filter(row => !row.balance_reference).map(row => adjustmentEntry(row, categoryById.get(row.category_id ?? "")));
   const key = localMonthKey(month),
     today = localDateKey(new Date()),
     visible: Entry[] = [...entries, ...adjustmentEntries, ...cardPaymentEntries(cardPayments, cards)].filter(
@@ -3719,10 +3725,12 @@ function App() {
     cashVisible = cardForecastBankEntries(visible,banks,cards),
     balanceVisible = balanceCardEntries(cashVisible,cards),
     invoiceDisplay = cardInvoices(balanceVisible,cards,true),
-    monthCashForecast = buildCashFlow(cashVisible,banks.map(bank=>bank.id),cards,key,1,today),
+    monthCashForecast = buildCashFlow(cashVisible,banks.map(bank=>bank.id),cards,key,1,today,bankReferences),
     monthCashSummary = summarizeCashMonth(monthCashForecast.months[0]),
     monthCashClosing = monthCashSummary.closing,
-    monthBankForecast = buildBankForecast(visible,banks,cards,key,today),
+    monthBankForecast = buildBankForecast(visible,banks,cards,key,today,bankReferences),
+    pastMonth = key < today.slice(0,7),
+    dashboardBalance = pastMonth ? monthBankForecast.total.pending.balance : monthCashSummary.closing,
     pending = cardInvoices(balanceVisible.filter(x=>x.status === "previsto" && x.date <= today),cards),
     overdue = cardInvoices(balanceVisible.filter(x=>x.status === "previsto" && x.date < today),cards),
     overduePay = overdue.filter((x) => x.kind === "despesa"),
@@ -4365,14 +4373,14 @@ function App() {
                   <article className="fc-card-ink fc-grain relative overflow-hidden p-6" aria-label="Posição de caixa mensal">
                     <div className="relative z-[1] flex flex-wrap items-start justify-between gap-4">
                       <div>
-                        <p className="text-xs font-medium text-white/55">{key<today.slice(0,7)?"Saldo de fechamento do mês":"Saldo final previsto do mês"}</p>
-                        <button type="button" title="Ver este mês no fluxo de caixa" onClick={() => setScreen("fluxo")} className={`group mt-1 flex items-center gap-2 text-left text-[2.6rem] font-semibold leading-none tracking-[-0.045em] ${monthCashSummary.closing < 0 ? "text-red-400" : "text-white"}`}>
-                          <Money value={monthCashSummary.closing} /><ChevronRight className="h-6 w-6 text-white/30 transition-all group-hover:translate-x-1 group-hover:text-white" />
+                        <p className="text-xs font-medium text-white/55">{pastMonth ? "Saldo de hoje após as pendências do mês" : "Saldo final previsto do mês"}</p>
+                        <button type="button" title="Ver este mês no fluxo de caixa" onClick={() => setScreen("fluxo")} className={`group mt-1 flex items-center gap-2 text-left text-[2.6rem] font-semibold leading-none tracking-[-0.045em] ${dashboardBalance < 0 ? "text-red-400" : "text-white"}`}>
+                          <Money value={dashboardBalance} /><ChevronRight className="h-6 w-6 text-white/30 transition-all group-hover:translate-x-1 group-hover:text-white" />
                         </button>
                         <p className="mt-3 text-xs text-white/50">{key<today.slice(0,7)?"Movimentação líquida no mês":"Movimentação líquida prevista no mês"} <b className={`font-medium ${monthCashSummary.movement < 0 ? "text-red-300" : "text-emerald-300"}`}>{fmt(monthCashSummary.movement)}</b></p>
                       </div>
                       <div className="grid grid-cols-2 gap-2 text-xs">
-                        <button type="button" title="Abrir fluxo de caixa" onClick={() => setScreen("fluxo")} className="rounded-2xl bg-white/[0.06] px-4 py-3 text-left ring-1 ring-white/10 hover:bg-white/[0.12]"><p className="text-white/50">Saldo inicial do mês</p><b className="mt-1 block text-sm font-semibold"><Money value={monthCashSummary.opening} /></b></button>
+                        <button type="button" title="Abrir fluxo de caixa" onClick={() => setScreen("fluxo")} className="rounded-2xl bg-white/[0.06] px-4 py-3 text-left ring-1 ring-white/10 hover:bg-white/[0.12]"><p className="text-white/50">{pastMonth ? "Fechamento registrado" : "Saldo inicial do mês"}</p><b className="mt-1 block text-sm font-semibold"><Money value={pastMonth ? monthCashSummary.closing : monthCashSummary.opening} /></b></button>
                         <button type="button" title="Ver movimentações realizadas no fluxo de caixa" onClick={() => setScreen("fluxo")} className="rounded-2xl bg-white/[0.06] px-4 py-3 text-left ring-1 ring-white/10 hover:bg-white/[0.12]"><p className="text-white/50">Realizado no mês</p><b className="mt-1 block text-sm font-semibold"><Money value={monthCashSummary.realized} /></b></button>
                       </div>
                     </div>
@@ -4518,7 +4526,7 @@ function App() {
                       <button onClick={() => setScreen("contas")} className="shrink-0 rounded-full px-3.5 py-2 text-xs font-medium ring-1 ring-zinc-200 hover:bg-[#191918] hover:text-white hover:ring-[#191918]">Gerenciar</button>
                     </div>
                     <div className="divide-y divide-zinc-100">
-                      {banks.map(bank => { const data = summarizeBank(balanceVisible.filter(e => cashDate(e) <= today), bank.id); return (
+                      {banks.map(bank => { const data = summarizeBank(balanceVisible.filter(e => cashDate(e) <= today), bank.id, bankReferences, today); return (
                         <button type="button" key={bank.id} onClick={() => drillTo(`${bank.name} · ${labelMonth(month)}`, currentDisplay.filter((x) => x.bankId === bank.id), () => setScreen("contas"), `Saldo atual ${fmt(data.balance)}`)} className="group -mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-xl px-2 py-3 text-left hover:bg-zinc-50">
                           <BankLogo name={bank.name} className="h-10 w-10 text-base transition-transform duration-300 group-hover:scale-105" />
                           <span className="min-w-0 flex-1">
@@ -4628,9 +4636,9 @@ function App() {
               </section>
             </>
           ) : screen === "contas" ? (
-            <BanksSection banks={banks} ready={banksReady} canManage={isMaster} entries={balanceVisible} setBanks={setBanks} onRefresh={refreshPersonal} />
+            <BanksSection references={bankReferences} banks={banks} ready={banksReady} canManage={isMaster} entries={balanceVisible} setBanks={setBanks} onRefresh={refreshPersonal} />
           ) : screen === "fluxo" && isMaster ? (
-            <CashFlow centers={allowedUnits} initialMonth={key} entries={visible} banks={banks} cards={cards} onRefresh={refreshPersonal} onAccounts={()=>setScreen("contas")} />
+            <CashFlow references={bankReferences} centers={allowedUnits} initialMonth={key} entries={visible} banks={banks} cards={cards} onRefresh={refreshPersonal} onAccounts={()=>setScreen("contas")} />
           ) : screen === "cartoes" ? (
             <CreditCards categories={categories} key={`${cardFocus?.cardId||''}:${cardFocus?.month||''}`} cards={cards} setCards={setCards} banks={banks} entries={[...entries, ...cardPaymentEntries(cardPayments, cards)]} payments={cardPayments} onRefresh={refreshPersonal} focus={cardFocus} onPlans={()=>setScreen("categorias")} onEntries={(invoiceMonth)=>{setMonth(new Date(`${invoiceMonth}-01T12:00:00`));setSearch("");setFilter("Todos");setEntryFilter("todos");setPeriodMode("mes");setCounterpartyFilter("todos");setOverdueKind("todos");setScreen("lancamentos");}}
               startPurchase={Boolean(cardDraft)}
@@ -4667,7 +4675,7 @@ function App() {
               }}
             />
           ) : screen === "relatorios" ? (
-            <Reports
+            <Reports references={bankReferences}
               entries={visible}
               banks={banks}
               cards={cards}

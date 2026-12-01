@@ -38,8 +38,23 @@ export function summarizeFinancialEntries(entries: FinancialEntry[]) {
     projectedBalance: (income + receive - expense - pay) / 100, count: entries.length };
 }
 
-export function summarizeBank(entries: FinancialEntry[], bankId: string | null) {
-  return summarizeFinancialEntries(entries.filter(entry => (entry.bankId || null) === bankId));
+export type BankReference = { bank_id: string; date: string; amount: number | string };
+
+export function referenceCents(references: BankReference[], through: string) {
+  return references.reduce((sum, row) => row.date <= through ? sum + Math.round(Number(row.amount) * 100) : sum, 0);
+}
+
+export function summarizeBank(entries: FinancialEntry[], bankId: string | null, references: BankReference[] = [], through = localDateKey(new Date())) {
+  const totals = summarizeFinancialEntries(entries.filter(entry => (entry.bankId || null) === bankId));
+  const base = referenceCents(references.filter(row => row.bank_id === bankId), through);
+  return { ...totals, balance: (Math.round(totals.balance * 100) + base) / 100,
+    projectedBalance: (Math.round(totals.projectedBalance * 100) + base) / 100 };
+}
+
+export function pendingPeriodBalance(entries: FinancialEntry[], actual: number, from: string, to: string) {
+  const { receive, pay } = summarizeFinancialEntries(entries.filter(entry =>
+    entry.status === 'previsto' && entry.date >= from && entry.date <= to));
+  return { receive, pay, balance: (Math.round(actual * 100) + Math.round(receive * 100) - Math.round(pay * 100)) / 100 };
 }
 
 export const localDateKey = (date: Date) =>
@@ -57,8 +72,9 @@ export function affectsBankCash(entry: FinancialEntry, bankIds: Set<string>) {
   return entry.status === 'previsto' || bankIds.has(entry.bankId || '');
 }
 
-export function cashPosition(entries: FinancialEntry[], from: string, to: string, today: string) {
-  let opening = 0, closing = 0, projectedClosing = 0;
+export function cashPosition(entries: FinancialEntry[], from: string, to: string, today: string, references: BankReference[] = []) {
+  let opening = references.filter(row => row.date < from).reduce((sum, row) => sum + Math.round(Number(row.amount) * 100), 0);
+  let closing = referenceCents(references, to), projectedClosing = closing;
   for (const entry of entries) {
     const date = forecastDate(entry, today);
     if (date > to) continue;
