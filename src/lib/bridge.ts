@@ -135,6 +135,29 @@ export async function saveRemoteEntries(entries: any[]) {
   );
 }
 
+export async function saveEntryEdits(selectedId: string, edits: { before: any; after: any }[]) {
+  const patches = edits.flatMap(({ before, after }) => {
+    const original: Record<string, unknown> = entryRow(before);
+    const changes: Record<string, unknown> = {};
+    const expected: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(entryRow(after))) {
+      if (value === undefined || JSON.stringify(value ?? null) === JSON.stringify(original[key] ?? null)) continue;
+      changes[key] = value;
+      expected[key] = original[key] ?? null;
+    }
+    if (!Object.keys(changes).length) return [];
+    if ('status' in changes || 'paid_date' in changes) {
+      expected.status = before.status;
+      expected.paid_date = before.paidDate ?? null;
+    }
+    return [{ id: before.id, changes, expected }];
+  });
+  if (!patches.length) return [];
+  return await withFreshSession<any[]>(() => supabase.rpc("edit_personal_entry_occurrences", {
+    selected_id: selectedId, patches,
+  }));
+}
+
 export async function saveRemoteSettlement(
   original: { id: string; status: string; paidDate?: string | null; bankId?: string | null },
   paidDate: string | null,

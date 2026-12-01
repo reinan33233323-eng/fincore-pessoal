@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { entryEdits } from '../src/lib/entryEdit.ts';
 import assert from 'node:assert/strict';
 import {seriesTargets} from '../src/lib/seriesScope.ts';
 import {changedSeriesFields} from '../src/lib/seriesDates.ts';
@@ -32,4 +33,29 @@ test('weekly and same-month split occurrences stay separate when choosing only t
 });
 test('standalone entries cannot match unrelated entries without a series',()=>{
  assert.deepEqual(seriesTargets([{id:'a'},{id:'b'}],{id:'a'},'series').map(e=>e.id),['a']);
+});
+
+const mixed = rows.map(row => ({
+  ...row, recurrence: 'mensal', unit: 'Pessoal', category: 'Anterior',
+  amount: row.id === 'dec' ? 1200 : 800, juros: row.id === 'oct' ? 7 : 0, discount: 0,
+}));
+test('whole-series classification and settlement affect their respective scopes', () => {
+  const edits = entryEdits(mixed, mixed[2], {
+    date: mixed[2].date, unit: 'Vértice', category: 'Contrato', status: 'realizado',
+    paidDate: '2026-12-01', juros: 5, discount: 2,
+  }, 'series');
+  assert.deepEqual(edits.map(({after}) => [after.id, after.unit, after.category, after.status, after.paidDate, after.amount, after.juros, after.discount]), [
+    ['dec', 'Vértice', 'Contrato', 'previsto', undefined, 1200, 0, 0],
+    ['oct', 'Vértice', 'Contrato', 'realizado', '2026-10-12', 800, 7, 0],
+    ['nov', 'Vértice', 'Contrato', 'realizado', '2026-12-01', 800, 5, 2],
+  ]);
+});
+test('reversing or correcting a settlement in series mode only edits the selected ID', () => {
+  const entries = mixed.map((e,i) => i===2 ? {...e, status:'realizado', paidDate:'2026-11-11'} : e);
+  for (const change of [{status:'previsto', paidDate:null}, {status:'realizado',paidDate:'2026-11-13'}]) {
+    const edits = entryEdits(entries, entries[2], {date:entries[2].date,...change}, 'series');
+    for (const {before,after} of edits) {
+      assert.deepEqual(after, before.id === 'nov' ? {...before,...change} : before);
+    }
+  }
 });

@@ -25,9 +25,11 @@ import {
   saveRemoteCounterparty,
   saveRemoteEntries,
   saveRemoteSettlement,
+  saveEntryEdits,
   setRemoteCounterpartyArchived,
 } from "../lib/bridge";
-import { addMonthsClamped, changedSeriesFields, seriesDueDate } from "../lib/seriesDates";
+import { addMonthsClamped } from "../lib/seriesDates";
+import { entryEdits } from "../lib/entryEdit";
 import { CurrencyInput, Money, Month, fmt, labelMonth, moneyInput, parseMoney, spot } from "./shared";
 import { motion } from "motion/react";
 import BankLogo from "./BankLogo";
@@ -48,7 +50,7 @@ import { seriesTargets } from "../lib/seriesScope";
 import { balanceCardEntries, controlCardEntries } from "../lib/cardBalance";
 import { buildCashFlow, summarizeCashMonth } from "../lib/cashFlow";
 import { cardInvoices, cardSchedule, extendCardRecurrences } from "../lib/cardLedger";
-import { addDays, nextWeeklyDates, shiftWeeklyDate, defaultBankId } from "../lib/recurrence";
+import { addDays, nextWeeklyDates, defaultBankId } from "../lib/recurrence";
 import { renamedCategoryEntries, categorySelection } from "../lib/categories";
 import { sameMonthParts, monthlyParts } from "../lib/installments";
 import CreditCards from "./CreditCards";
@@ -148,6 +150,23 @@ type Entry = {
   paysCardId?: string;
   paysInvoiceMonth?: string;
 };
+function readEntry(row: any): Entry {
+  return {
+    ...row,
+    seriesId: row.series_id || undefined,
+    counterpartyId: row.counterparty_id ?? undefined,
+    amount: Number(row.amount),
+    juros: row.juros != null ? Number(row.juros) : 0,
+    paidDate: row.paid_date || undefined,
+    discount: row.discount != null ? Number(row.discount) : undefined,
+    bankId: row.bank_id,
+    invoiceAdjustment: row.invoice_adjustment,
+    creditCardId: row.credit_card_id,
+    invoiceMonth: row.invoice_month,
+    cardPurchaseDate: row.purchase_date,
+    cardInstallmentOffset: row.card_installment_offset,
+  };
+}
 // Busca sem diferenciar acentos nem maiúsculas ("divida" acha "Dívida").
 // Partial invoice payments; an older database without the table simply has none.
 const readCardPayments = () =>
@@ -436,7 +455,7 @@ function nextRecurringEntries(entries: Entry[], cards: PersonalCreditCard[]) {
             templates.length > 1 ? template.installment || String(index) : "",
           ),
           date: dueDate,
-          status: "previsto",
+          status: "previsto", paidDate: null, juros: 0, discount: 0,
         });
       });
       nextMonth.setMonth(nextMonth.getMonth() + 1);
@@ -1594,7 +1613,7 @@ export function EntryForm({
           </button>
         </header>
         <div className="space-y-5 p-6">
-          {editing?.seriesId&&<fieldset className="mb-5 grid gap-2 rounded-2xl border border-zinc-200 bg-zinc-50 p-4"><legend className="px-1 text-sm font-semibold">Alcance da alteração</legend><label className="flex items-center gap-2 text-sm"><input type="radio" name="entry-edit-scope" checked={scope==='one'} onChange={()=>setScope('one')}/>Somente esta ocorrência</label><label className="flex items-center gap-2 text-sm"><input type="radio" name="entry-edit-scope" checked={scope==='series'} onChange={()=>setScope('series')}/>Toda a recorrência{cardMode?' em aberto':''}</label><p className="text-xs text-zinc-500">{scope==='one'?'As demais ocorrências não serão alteradas.':cardMode?'Faturas já pagas são preservadas.':'Cada ocorrência mantém sua própria data e seu histórico de pagamento.'}</p></fieldset>}
+          {editing?.seriesId&&<fieldset className="mb-5 grid gap-2 rounded-2xl border border-zinc-200 bg-zinc-50 p-4"><legend className="px-1 text-sm font-semibold">Alcance da alteração</legend><label className="flex items-center gap-2 text-sm"><input type="radio" name="entry-edit-scope" checked={scope==='one'} onChange={()=>setScope('one')}/>Somente esta ocorrência</label><label className="flex items-center gap-2 text-sm"><input type="radio" name="entry-edit-scope" checked={scope==='series'} onChange={()=>setScope('series')}/>Toda a recorrência{cardMode?' em aberto':''}</label><p className="text-xs text-zinc-500">{scope==='one'?'As demais ocorrências não serão alteradas.':cardMode?'Faturas já pagas são preservadas.':'A baixa e o estorno valem somente para a ocorrência aberta.'}</p></fieldset>}
           {allowIncome && (
           <div className="grid grid-cols-2 overflow-hidden rounded-xl border text-sm font-bold">
             <button
@@ -1875,7 +1894,7 @@ export function EntryForm({
               {recurrence && <span className="mt-2 block text-xs">Cada cobrança da assinatura entra na fatura correspondente à sua própria data, com o valor fixo informado.</span>}
             </div>}
             {!cardMode && <label className="text-xs font-bold">
-              Situação
+              {editing?.seriesId ? `Situação da ocorrência de ${editing.date.split("-").reverse().join("/")}` : "Situação"}
               <select
                 value={status}
                 onChange={(e) => {
@@ -3420,17 +3439,7 @@ function App() {
           readAuthenticatedRows<Category>("categories"),
         ]);
         if (!active) return;
-        const loadedEntries = entryRows.map((row: any) => ({
-          ...row,
-          seriesId: row.series_id || undefined,
-          counterpartyId: row.counterparty_id ?? undefined,
-          amount: Number(row.amount),
-          juros: row.juros != null ? Number(row.juros) : 0,
-          paidDate: row.paid_date || undefined,
-          discount: row.discount != null ? Number(row.discount) : undefined,
-          bankId: row.bank_id === undefined ? undefined : row.bank_id,
-          invoiceAdjustment: row.invoice_adjustment, creditCardId: row.credit_card_id, invoiceMonth: row.invoice_month, cardPurchaseDate:row.purchase_date, cardInstallmentOffset:row.card_installment_offset,
-        })) as Entry[];
+        const loadedEntries = entryRows.map(readEntry);
         // The new registry has its own migration. Until it is applied, the
         // old production database and existing launches must remain readable.
         let contactRows: Counterparty[] = [];
@@ -3523,7 +3532,11 @@ function App() {
           ...row, seriesId: row.series_id || undefined, counterpartyId: row.counterparty_id ?? undefined,
           amount: Number(row.amount), juros: Number(row.juros || 0), paidDate: row.paid_date || undefined,
           discount: Number(row.discount || 0), bankId: row.bank_id ?? null,
-          invoiceAdjustment: row.invoice_adjustment, creditCardId: row.credit_card_id, invoiceMonth: row.invoice_month, cardPurchaseDate:row.purchase_date, cardInstallmentOffset:row.card_installment_offset,
+          invoiceAdjustment: row.invoice_adjustment,
+    creditCardId: row.credit_card_id,
+    invoiceMonth: row.invoice_month,
+    cardPurchaseDate: row.purchase_date,
+    cardInstallmentOffset: row.card_installment_offset,
         })) as Entry[]);
         setCards(cardRows); setAdjustments(adjustmentRows);
         setCardPayments(paymentRows);
@@ -3836,8 +3849,7 @@ function App() {
       readAuthenticatedRows<PersonalCreditCard>("credit_cards", "name.asc"),
       readCardPayments(),
     ]);
-    setEntries(rows.map(row => ({...row, amount:Number(row.amount), juros:Number(row.juros||0), discount:Number(row.discount||0),
-      paidDate:row.paid_date, bankId:row.bank_id, seriesId:row.series_id, invoiceAdjustment:row.invoice_adjustment, creditCardId:row.credit_card_id, invoiceMonth:row.invoice_month, cardPurchaseDate:row.purchase_date, cardInstallmentOffset:row.card_installment_offset})));
+    setEntries(rows.map(readEntry));
     setAdjustments(adjustmentRows); setBanks(bankRows); setCards(cardRows);
     setCardPayments(paymentRows);
     setSyncVersion(v=>v+1);
@@ -3872,35 +3884,10 @@ function App() {
         setEditing(null);
       };
       if (editing && !replaced) {
-        const isWholeSeries = scope === "series" && Boolean(editing.seriesId);
-        const occurrences = seriesTargets(entries,editing,scope);
-        const targetIds = new Set(occurrences.map(entry=>entry.id));
-        // A series may contain paid and pending months, or two installments
-        // with different amounts. Only propagate fields actually changed in
-        // the form; otherwise a due-date correction would overwrite them.
-        const seriesChanges = changedSeriesFields<Entry>(editing, data, [
-          "date",
-          "installment",
-          "paidDate",
-        ]);
-        const updated = entries.map((x) =>
-          targetIds.has(x.id)
-            ? {
-                ...x,
-                ...(isWholeSeries ? seriesChanges : data),
-                id: x.id,
-                seriesId: x.seriesId,
-                date: isWholeSeries
-                  ? (x.recurrence === "semanal" ? shiftWeeklyDate(x.date, editing.date, data.date) : seriesDueDate(occurrences, editing, x, data.date))
-                  : data.date,
-                installment: x.installment,
-                ...(isWholeSeries && seriesChanges.status ? {paidDate:seriesChanges.status === "realizado" ? (x.status === "realizado" ? x.paidDate||x.date : data.paidDate||today) : null} : {}),
-              }
-            : x,
-        );
-        const changed = updated.filter(x=>targetIds.has(x.id));
-        await saveRemoteEntries(changed);
-        setEntries(updated);
+        const edits = entryEdits(entries, editing, data, scope);
+        const rows = await saveEntryEdits(editing.id, edits);
+        const saved = new Map(rows.map(row => [row.id, readEntry(row)]));
+        setEntries(old => old.map(entry => saved.get(entry.id) ?? entry));
         void refreshContacts();
         setEditing(null);
         return;
@@ -3941,6 +3928,9 @@ function App() {
                 amount: parseMoney(part.amount),
                 date: dueDate,
                 status: monthIndex === 0 ? data.status : "previsto",
+                paidDate: monthIndex === 0 ? data.paidDate : null,
+                juros: monthIndex === 0 ? data.juros : 0,
+                discount: monthIndex === 0 ? data.discount : 0,
                 installments: 1,
                 installment: `${index + 1}/${monthParts.length}`,
               };
