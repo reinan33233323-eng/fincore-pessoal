@@ -1,4 +1,5 @@
 import { FormEvent, useState } from "react";
+import type { BalanceAdjustment } from "../lib/credit";
 import { Plus } from "lucide-react";
 import { Bank, deleteBank, saveBank, setBankBalance } from "../lib/bridge";
 import { summarizeBank, cashDate, localDateKey, type FinancialEntry, type BankReference } from "../lib/finance";
@@ -12,7 +13,7 @@ const sortBanks = (list: Bank[]) => [...list].sort((a, b) => a.name.localeCompar
 
 /** Cadastro de bancos (aba Contas). Todos veem; só o Master cadastra/edita. */
 export default function BanksSection({
-  banks, references,
+  banks, references, adjustments, onEditAdjustment,
   ready,
   canManage,
   entries,
@@ -22,6 +23,8 @@ export default function BanksSection({
   onRefresh: () => Promise<void>;
   banks: Bank[];
   references: BankReference[];
+  adjustments: BalanceAdjustment[];
+  onEditAdjustment: (id: string) => void;
   ready: boolean;
   canManage: boolean;
   entries: FinancialEntry[];
@@ -152,7 +155,9 @@ export default function BanksSection({
       {error && <p role="alert" className="mb-3 rounded-xl bg-red-50 p-3 text-xs font-bold text-red-700">{error}</p>}
       {ready && (
         <div className="fc-stagger grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {banks.map((bank) => { const summary = summarizeBank(entries.filter(e=>cashDate(e)<=today), bank.id, references, today); return (
+          {banks.map((bank) => { const summary = summarizeBank(entries.filter(e=>cashDate(e)<=today), bank.id, references, today);
+            const history = adjustments.filter(row => row.bank_id === bank.id).sort((a, b) => b.date.localeCompare(a.date));
+            return (
             <article key={bank.id} onPointerMove={spot} className="fc-card fc-spot fc-lift group flex flex-wrap items-start gap-4 p-5 hover:shadow-lg">
               <BankLogo name={editingId === bank.id ? editName : bank.name} className="h-12 w-12 text-lg transition-transform duration-300 group-hover:-rotate-6" />
               <div className="min-w-0 flex-1">
@@ -177,6 +182,19 @@ export default function BanksSection({
                 <p className="text-[11px] text-zinc-400">{summary.count} lançamento(s) vinculado(s)</p>
                 {canManage && <div className="mt-4 space-y-1 text-xs"><p className="text-zinc-500">Saldo atual da conta</p><b className={`block text-2xl font-semibold tracking-[-0.03em] ${summary.balance < 0 ? "text-red-600" : "text-[#191918]"}`}><Money value={summary.balance} /></b><div className="mt-3 grid grid-cols-2 gap-2"><p className="rounded-xl bg-white px-3 py-2 ring-1 ring-zinc-100"><span className="block text-[11px] text-zinc-500">Recebido</span><b className="font-medium text-emerald-600">{fmt(summary.income)}</b></p><p className="rounded-xl bg-white px-3 py-2 ring-1 ring-zinc-100"><span className="block text-[11px] text-zinc-500">Pago</span><b className="font-medium text-red-600">{fmt(summary.expense)}</b></p></div><p className="pt-1 text-zinc-500">A receber {fmt(summary.receive)} · A pagar {fmt(summary.pay)}</p></div>}
               </div>
+              {canManage && history.length > 0 && (
+                <details className="w-full text-sm">
+                  <summary className="cursor-pointer font-medium">Ajustes de saldo</summary>
+                  <ul className="mt-2 divide-y divide-zinc-100">
+                    {history.map(row => <li key={row.id}>
+                      <button type="button" onClick={() => onEditAdjustment(row.id)} className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left hover:bg-zinc-50">
+                        <span>{row.description || (row.balance_reference ? 'Referência de saldo' : 'Ajuste de saldo')}<small className="block text-zinc-500">{row.date.split('-').reverse().join('/')}</small></span>
+                        <span className="shrink-0 tabular-nums">{fmt(Number(row.amount))}</span>
+                      </button>
+                    </li>)}
+                  </ul>
+                </details>
+              )}
               {canManage && (
                 <div className="flex w-full justify-end gap-1 border-t border-zinc-200/60 pt-3 text-xs font-medium">
                   {editingId === bank.id ? (

@@ -396,3 +396,7 @@ export async function saveAdjustmentLabels(id: string, name: string, categoryId:
     adjustment_id: id, new_description: name, new_category_id: categoryId,
   }).single<BalanceAdjustment>());
 }
+
+export async function deleteBalanceAdjustment(id: string) {
+  return withFreshSession(() => supabase.rpc('delete_personal_balance_adjustment', { adjustment_id: id }));
+}

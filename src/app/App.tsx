@@ -22,6 +22,7 @@ import {
   deleteCardPartialPayment,
   saveRemoteCategory,
   saveAdjustmentLabels,
+  deleteBalanceAdjustment,
   saveRemoteCounterparty,
   saveRemoteEntries,
   saveRemoteSettlement,
@@ -2292,8 +2293,8 @@ function Entries({
                 <button onClick={() => edit(x)} title={x.creditCardId ? "Detalhar fatura" : "Editar"} aria-label={x.creditCardId ? "Detalhar fatura" : `Editar ${x.description}`} className="rounded-full p-2 text-zinc-400 hover:bg-white hover:text-[#191918] hover:shadow-sm md:opacity-0 md:group-hover:opacity-100">
                   <Pencil className="h-4 w-4" />
                 </button>
-                {!x.balanceAdjustment && !x.creditCardId && (
-                  <button onClick={() => { if (x.seriesId || x.cardPayment || window.confirm(`Excluir o lançamento “${x.description}”?`)) remove(x); }} title="Excluir" aria-label={`Excluir ${x.description}`} className="rounded-full p-2 text-zinc-400 hover:bg-red-50 hover:text-red-600">
+                {!x.creditCardId && (
+                  <button onClick={() => { if (x.balanceAdjustment || x.seriesId || x.cardPayment || window.confirm(`Excluir o lançamento “${x.description}”?`)) remove(x); }} title="Excluir" aria-label={`Excluir ${x.description}`} className="rounded-full p-2 text-zinc-400 hover:bg-red-50 hover:text-red-600">
                     <Trash2 className="h-4 w-4" />
                   </button>
                 )}
@@ -3292,7 +3293,7 @@ function App() {
     [cards, setCards] = useState<PersonalCreditCard[]>([]),
     [cardFocus, setCardFocus] = useState<{cardId:string;month:string}|null>(null),
     [settling, setSettling] = useState<Entry | null>(null),
-    [editingAdjustment, setEditingAdjustment] = useState<BalanceAdjustment | null>(null),
+    [adjustmentDialog, setAdjustmentDialog] = useState<{ row: BalanceAdjustment; deleting: boolean } | null>(null),
     [adjustments, setAdjustments] = useState<BalanceAdjustment[]>([]),
     [cardPayments, setCardPayments] = useState<CardPayment[]>([]),
     [categories, setCategories] = useState<Category[]>([]),
@@ -3817,11 +3818,15 @@ function App() {
       setNotificationsOpen(false);
       setScreen("lancamentos");
     };
+  const openAdjustment = (id: string, deleting = false) => {
+    const row = adjustments.find(item => item.id === id);
+    if (isMaster && row) setAdjustmentDialog({ row, deleting });
+  };
   const openFinancialEntry = (entry:Entry) => {
     if(entry.cardPayment){setCardFocus({cardId:entry.paysCardId||"",month:entry.paysInvoiceMonth||entry.date.slice(0,7)});setScreen("cartoes");}
     else if(entry.creditCardId){setCardFocus({cardId:entry.creditCardId,month:entry.invoiceMonth||entry.date.slice(0,7)});setScreen("cartoes");}
     else if (entry.balanceAdjustment && isMaster) {
-      setEditingAdjustment(adjustments.find(row => row.id === entry.id) ?? null);
+      openAdjustment(entry.id);
     }
   };
   const removeCardPayment = async (x: Entry) => {
@@ -4617,7 +4622,7 @@ function App() {
                     setEditing(x);
                     setModal(x.kind);
                   }}
-                  remove={(x) => x.cardPayment ? void removeCardPayment(x) : (x.balanceAdjustment || x.creditCardId || x.cardPayment) ? openFinancialEntry(x) :
+                  remove={(x) => x.balanceAdjustment ? openAdjustment(x.id, true) : x.cardPayment ? void removeCardPayment(x) : x.creditCardId ? openFinancialEntry(x) :
                     x.seriesId
                       ? setScopeDialog({ entry: x, action: "excluir" })
                       : remove(x, "one")
@@ -4626,7 +4631,7 @@ function App() {
               </section>
             </>
           ) : screen === "contas" ? (
-            <BanksSection references={bankReferences} banks={banks} ready={banksReady} canManage={isMaster} entries={balanceVisible} setBanks={setBanks} onRefresh={refreshPersonal} />
+            <BanksSection adjustments={adjustments} onEditAdjustment={openAdjustment} references={bankReferences} banks={banks} ready={banksReady} canManage={isMaster} entries={balanceVisible} setBanks={setBanks} onRefresh={refreshPersonal} />
           ) : screen === "fluxo" && isMaster ? (
             <CashFlow references={bankReferences} centers={allowedUnits} initialMonth={key} entries={visible} banks={banks} cards={cards} onRefresh={refreshPersonal} onAccounts={()=>setScreen("contas")} />
           ) : screen === "cartoes" ? (
@@ -4804,7 +4809,7 @@ function App() {
               edit={(x)=>(x.balanceAdjustment||x.creditCardId||x.cardPayment)?openFinancialEntry(x):x.seriesId?setScopeDialog({entry:x,action:"editar"}):(setEditScope("one"),setEditing(x),setModal(x.kind))}
               open={(x)=>{if(x.balanceAdjustment||x.creditCardId||x.cardPayment){openFinancialEntry(x);return;}if(x.seriesId){setScopeDialog({entry:x,action:"editar"});return;}setEditScope("one");setEditing(x);setModal(x.kind);}}
               editCategory={canCreatePlans?setEditingCategory:undefined}
-              remove={(x)=>x.cardPayment?removeCardPayment(x):(x.balanceAdjustment||x.creditCardId||x.cardPayment)?openFinancialEntry(x):x.seriesId?setScopeDialog({entry:x,action:"excluir"}):remove(x,"one")}
+              remove={(x)=>x.balanceAdjustment?openAdjustment(x.id,true):x.cardPayment?removeCardPayment(x):x.creditCardId?openFinancialEntry(x):x.seriesId?setScopeDialog({entry:x,action:"excluir"}):remove(x,"one")}
             />
           )}
         </div>
@@ -4819,12 +4824,20 @@ function App() {
           setSettling(null);
           setSyncVersion(version => version + 1);
         }} />}
-      {editingAdjustment && isMaster && <AdjustmentEditor key={editingAdjustment.id} adjustment={editingAdjustment}
-        categories={categories} close={() => setEditingAdjustment(null)}
+      {adjustmentDialog && isMaster && <AdjustmentEditor key={adjustmentDialog.row.id} adjustment={adjustmentDialog.row}
+        bankName={banks.find(bank => bank.id === adjustmentDialog.row.bank_id)?.name ?? "Conta bancária"}
+        startDeleting={adjustmentDialog.deleting}
+        categories={categories} close={() => setAdjustmentDialog(null)}
+        remove={async () => {
+          const id = adjustmentDialog.row.id;
+          await deleteBalanceAdjustment(id);
+          setAdjustments(previous => previous.filter(item => item.id !== id));
+          setAdjustmentDialog(null);
+        }}
         save={async (name, categoryId) => {
-          const row = await saveAdjustmentLabels(editingAdjustment.id, name, categoryId);
+          const row = await saveAdjustmentLabels(adjustmentDialog.row.id, name, categoryId);
           setAdjustments(previous => previous.map(item => item.id === row.id ? row : item));
-          setEditingAdjustment(null);
+          setAdjustmentDialog(null);
         }} />}
       {centerModal && <CostCenterForm close={() => setCenterModal(false)} save={createCenter} />}
       {editingCenter && (
