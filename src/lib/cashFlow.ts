@@ -63,7 +63,10 @@ export function buildCashFlow(entries: Source[], bankIds: string[], cards: {id:s
   const monthStart=addMonthsClamped(start,i), next=addMonthsClamped(start,i+1);
   const days:CashDay[]=[];
   for(let date=monthStart;date<next;date=addDays(date,1)){
-   const movements=[...(buckets.get(date)?.values() || [])];
+   // Apply settled movements before forecasts, keeping source order within each group.
+   const movements = [...(buckets.get(date)?.values() || [])].sort(
+    (a, b) => Number(a.status === 'previsto') - Number(b.status === 'previsto')
+   );
    let income=0,expense=0,adjustment=0,pendingIncome=0,pendingExpense=0;
    for(const movement of movements){const amount=cents(movement.amount);
     if(movement.adjustment)adjustment+=movement.kind==='receita'?amount:-amount;

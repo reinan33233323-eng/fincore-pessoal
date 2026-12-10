@@ -99,3 +99,26 @@ test('selected month and range have identical forecasts across year boundaries a
   assert.deepEqual(summarizeCashMonth(selected),summarizeCashMonth(expected));
  }
 });
+
+test('on the cash date the last settled movement matches the banks before same-day and overdue forecasts', () => {
+ const today = '2028-04-10';
+ const rows = [
+  settled(600, '2028-04-09'),
+  settled(200, '2028-04-09', 'receita', { bankId: 'other' }),
+  settled(160.25, today, 'despesa', { creditCardId: 'card', invoiceMonth: '2028-04' }),
+  pending(300, today, 'receita'),
+  settled(23.60, today, 'despesa', { bankId: 'other' }),
+  pending(12.15, '2028-03-25'),
+  settled(3.70, today, 'receita', { balanceAdjustment: true }),
+  settled(7.80, today, 'despesa', { balanceAdjustment: true }),
+ ];
+ const base = [{ bank_id: 'other', date: today, amount: '15.30' }];
+ const flow = buildCashFlow(rows, ['itau', 'other'], [{ id: 'card', name: 'Cartão' }], '2028-04', 1, today, base);
+ const dayRows = cashMovementRows(flow.months[0]).filter(m => m.date === today);
+ assert.deepEqual(dayRows.map(m => m.status), ['realizado', 'realizado', 'realizado', 'realizado', 'previsto', 'previsto']);
+ assert.deepEqual(dayRows.map(m => m.balance), [655.05, 631.45, 635.15, 627.35, 927.35, 915.20]);
+ assert.equal(dayRows[3].balance, flow.actual);
+ assert.equal(dayRows.at(-1).balance, flow.months[0].closing);
+ const descending = cashMovementRows(flow.months[0], true);
+ assert.deepEqual(descending.filter(m => m.date === today), [...dayRows].reverse());
+});
