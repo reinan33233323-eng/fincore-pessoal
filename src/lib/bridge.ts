@@ -400,3 +400,13 @@ export async function saveAdjustmentLabels(id: string, name: string, categoryId:
 export async function deleteBalanceAdjustment(id: string) {
   return withFreshSession(() => supabase.rpc('delete_personal_balance_adjustment', { adjustment_id: id }));
 }
+
+/** Conferência pessoal de uma compra do cartão (não altera pagamento). */
+export async function saveCardPurchaseCheck(ids: string[], checked: boolean) {
+  const valid = ids.filter(uuid);
+  if (!valid.length) return [] as string[];
+  const rows = await withFreshSession(() =>
+    supabase.from("entries").update({ card_checked: checked }).in("id", valid).select("id"),
+  );
+  return ((rows as { id: string }[] | null) ?? []).map((row) => row.id);
+}
