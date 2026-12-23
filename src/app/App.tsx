@@ -150,6 +150,7 @@ type Entry = {
   cardPaymentId?: string;
   paysCardId?: string;
   paysInvoiceMonth?: string;
+  cardChecked?: boolean;
 };
 function readEntry(row: any): Entry {
   return {
@@ -166,6 +167,7 @@ function readEntry(row: any): Entry {
     invoiceMonth: row.invoice_month,
     cardPurchaseDate: row.purchase_date,
     cardInstallmentOffset: row.card_installment_offset,
+    cardChecked: row.card_checked === true,
   };
 }
 // Busca sem diferenciar acentos nem maiúsculas ("divida" acha "Dívida").
@@ -3538,6 +3540,7 @@ function App() {
     invoiceMonth: row.invoice_month,
     cardPurchaseDate: row.purchase_date,
     cardInstallmentOffset: row.card_installment_offset,
+    cardChecked: row.card_checked === true,
         })) as Entry[]);
         setCards(cardRows); setAdjustments(adjustmentRows);
         setCardPayments(paymentRows);
