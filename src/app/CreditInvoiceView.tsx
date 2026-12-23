@@ -2,6 +2,7 @@ import EntryMarkers from "./EntryMarkers";
 import { useEffect, useState } from 'react';
 import { ArrowDownUp, CalendarDays, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CreditCard, FileText, MoreVertical, Paperclip, Pencil, PieChart, Plus, ReceiptText, Search, Trash2, Wallet } from 'lucide-react';
 import { entryValue } from '../lib/finance';
+import { saveCardPurchaseCheck } from '../lib/bridge';
 import { Money, fmt } from './shared';
 import BankLogo, { bankBrand } from './BankLogo';
 
@@ -20,17 +21,26 @@ const money=(value:number)=>fmt(value).replace('R$','').trim();
 const dateLabel=(value:string)=>value.split('-').reverse().join('/');
 const shortDate=(value?:string)=>value?value.slice(5).split('-').reverse().join('/'):'—';
 const field='rounded-full border-0 bg-transparent px-3 py-1.5 text-sm text-zinc-600 hover:bg-white hover:text-[#191918]';
-const checkedPurchasesKey='fincore-pessoal.checked-card-purchases.v1';
+// Conferências antigas ficavam só neste navegador; são enviadas ao banco uma vez.
+const legacyCheckedKey='fincore-pessoal.checked-card-purchases.v1';
 export default function CreditInvoiceView(p:Props){
- const [checkedPurchases,setCheckedPurchases]=useState<string[]>(()=>{
-  try{const saved=JSON.parse(localStorage.getItem(checkedPurchasesKey)||'[]');return Array.isArray(saved)?saved.filter(id=>typeof id==='string'):[];}catch{return [];}
- });
+ // Valor salvo no banco (entry.cardChecked), com ajuste imediato enquanto salva.
+ const [pendingChecks,setPendingChecks]=useState<Record<string,boolean>>({});
  const [checkError,setCheckError]=useState('');
- const checkPurchase=(id:string,checked:boolean)=>{
-  const next=checked?[...new Set([...checkedPurchases,id])]:checkedPurchases.filter(value=>value!==id);
-  try{localStorage.setItem(checkedPurchasesKey,JSON.stringify(next));setCheckedPurchases(next);setCheckError('');}
-  catch{setCheckError('Não foi possível salvar a conferência neste navegador.');}
+ const isChecked=(entry:any)=>pendingChecks[entry.id]??entry.cardChecked===true;
+ // Quando o banco já confirma o valor (ou outro aparelho mudou), vale o banco.
+ useEffect(()=>{setPendingChecks(old=>{const ids=Object.keys(old);if(!ids.length)return old;const byId=new Map(p.invoice.map((e:any)=>[e.id,e]));const next={...old};let changed=false;for(const id of ids){const entry=byId.get(id);if(entry&&(entry.cardChecked===true)===old[id]){delete next[id];changed=true;}}return changed?next:old;});},[p.invoice]);
+ const checkPurchase=async(id:string,checked:boolean)=>{
+  setPendingChecks(old=>({...old,[id]:checked}));setCheckError('');
+  try{const saved=await saveCardPurchaseCheck([id],checked);if(!saved.length)throw new Error('Esta compra ainda não foi salva. Atualize a página e tente de novo.');}
+  catch(error){setPendingChecks(old=>{const next={...old};delete next[id];return next;});setCheckError(error instanceof Error?error.message:'Não foi possível salvar a conferência.');}
  };
+ useEffect(()=>{
+  let legacy:string[]=[];
+  try{const saved=JSON.parse(localStorage.getItem(legacyCheckedKey)||'[]');legacy=Array.isArray(saved)?saved.filter((id:unknown)=>typeof id==='string'):[];}catch{return;}
+  if(!legacy.length){try{localStorage.removeItem(legacyCheckedKey);}catch{/* sem armazenamento */}return;}
+  void saveCardPurchaseCheck(legacy,true).then(()=>{try{localStorage.removeItem(legacyCheckedKey);}catch{/* sem armazenamento */}setPendingChecks(old=>({...Object.fromEntries(legacy.map(id=>[id,true])),...old}));}).catch(()=>{/* tenta de novo na próxima abertura */});
+ },[]);
  const [expanded,setExpanded]=useState(''),[selecting,setSelecting]=useState(false),[selected,setSelected]=useState<string[]>([]),[showCategories,setShowCategories]=useState(false),[showSearch,setShowSearch]=useState(false),[ascending,setAscending]=useState(false),[more,setMore]=useState(false);
  useEffect(()=>{setExpanded('');setSelected([]);setSelecting(false);setShowCategories(false);setMore(false);},[p.cardId,p.month]);
  const sorted=[...p.rows].sort((a,b)=>{const order=(a.cardPurchaseDate||a.date).localeCompare(b.cardPurchaseDate||b.date);return ascending?order:-order;});
@@ -87,7 +97,7 @@ export default function CreditInvoiceView(p:Props){
     <div className="mt-5 flex gap-2"><div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 rounded-[1.25rem] bg-zinc-100/80 p-1.5 sm:rounded-full"><select aria-label="Situação da compra" className={`${field} font-medium`} value={p.status} onChange={e=>p.setStatus(e.target.value)}><option value="todos">Todas</option><option value="previsto">Em aberto</option><option value="realizado">Pagas</option></select><select aria-label="Plano de contas" className={`${field} max-w-44`} value={p.category} onChange={e=>p.setCategory(e.target.value)}><option value="Todas">Categorias</option>{categories.map(c=><option key={c}>{c}</option>)}</select><select aria-label="Centro de custo" className={`${field} max-w-48`} value={p.center} onChange={e=>p.setCenter(e.target.value)}><option value="Todos">Centros</option>{centers.map(c=><option key={c}>{c}</option>)}</select><button onClick={()=>{p.setCategory('Todas');p.setCenter('Todos');p.setStatus('todos');p.setSearch('');}} className="ml-auto rounded-full px-3 py-1.5 text-xs text-zinc-500 hover:bg-white hover:text-[#191918]">Limpar</button></div><button aria-label="Buscar compras do cartão" aria-expanded={showSearch} onClick={()=>setShowSearch(!showSearch)} className={`self-start rounded-full p-3.5 ${showSearch?'bg-[#191918] text-white':'bg-zinc-100/80 text-zinc-600 hover:bg-zinc-200/70'}`}><Search size={17}/></button></div>
     {(showSearch||p.search)&&<input autoFocus aria-label="Buscar compra, assinatura ou fornecedor" placeholder="Buscar compra, assinatura ou fornecedor" value={p.search} onChange={e=>p.setSearch(e.target.value)} className="fc-menu mt-3 w-full rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm"/>}
     {selecting&&<div className="fc-menu mt-4 flex justify-between rounded-xl bg-[#191918] px-4 py-3 text-xs text-white"><span>{chosen.length} selecionado(s)</span><b>{fmt(chosenTotal)}</b></div>}
-    <p className="mt-4 text-[11px] text-zinc-500">Conferência pessoal: {p.invoice.filter(entry=>checkedPurchases.includes(entry.id)).length} de {p.invoice.length} compras conferidas · não altera pagamentos.</p>
+    <p className="mt-4 text-[11px] text-zinc-500">Conferência pessoal: {p.invoice.filter(isChecked).length} de {p.invoice.length} compras conferidas · não altera pagamentos.</p>
     {checkError&&<p role="alert" className="mt-2 text-xs text-red-600">{checkError}</p>}
    </div>
    <div className="px-3 pb-4 sm:px-4" aria-label="Compras desta fatura">
@@ -98,7 +108,7 @@ export default function CreditInvoiceView(p:Props){
       <span className="transition-transform duration-300 group-hover:scale-105">{catIcon(cat,'h-10 w-10 text-base')}</span>
       <button title={open?'Clique para editar esta compra':'Ver detalhes'} onClick={()=>open?p.edit(entry):setExpanded(isExpanded?'':entry.id)} className="flex min-w-0 flex-1 flex-col gap-1 py-3 text-left"><span className="flex min-w-0 flex-wrap items-center gap-2 text-[13.5px] font-medium"><span className="truncate">{entry.description}</span><EntryMarkers entry={entry}/>{!!entry.attachments?.length&&<Paperclip size={12} className="shrink-0 text-zinc-400"/>}</span><span className="truncate text-[11.5px] text-zinc-500" title={entry.cardPurchaseDate?dateLabel(entry.cardPurchaseDate):'Data da compra não informada'}>{shortDate(entry.cardPurchaseDate)} · {entry.category}{entry.beneficiary?` · ${entry.beneficiary}`:''}</span></button>
       <span className="flex flex-col items-end"><span className="text-[13.5px] font-semibold tabular-nums">−{money(entryValue(entry))}</span><span className={`text-[10.5px] ${open?'text-zinc-400':'text-emerald-600'}`}>{open?'Em aberto':'Paga'}</span></span>
-      <label title="Conferência pessoal, sem alterar o pagamento" className={`flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full p-2 text-[11px] ${checkedPurchases.includes(entry.id)?'bg-emerald-50 text-emerald-700':'text-zinc-400 hover:bg-zinc-100'}`}><input type="checkbox" aria-label={`Conferido: ${entry.description}`} checked={checkedPurchases.includes(entry.id)} onChange={e=>checkPurchase(entry.id,e.target.checked)} className="h-4 w-4 cursor-pointer accent-emerald-600"/><span className="hidden sm:inline">{checkedPurchases.includes(entry.id)?'Conferido':'Conferir'}</span></label>
+      <label title="Conferência pessoal, sem alterar o pagamento" className={`flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full p-2 text-[11px] ${isChecked(entry)?'bg-emerald-50 text-emerald-700':'text-zinc-400 hover:bg-zinc-100'}`}><input type="checkbox" aria-label={`Conferido: ${entry.description}`} checked={isChecked(entry)} onChange={e=>void checkPurchase(entry.id,e.target.checked)} className="h-4 w-4 cursor-pointer accent-emerald-600"/><span className="hidden sm:inline">{isChecked(entry)?'Conferido':'Conferir'}</span></label>
       {open&&<><button disabled={p.busy} aria-label={`Editar ${entry.description}`} title="Editar" onClick={()=>p.edit(entry)} className="hidden rounded-full p-2 text-zinc-400 hover:bg-white hover:text-[#191918] hover:shadow-sm sm:block sm:opacity-0 sm:group-hover:opacity-100"><Pencil size={15}/></button><button disabled={p.busy} aria-label={`Excluir ${entry.description}`} title={entry.seriesId?'Excluir (esta compra ou a série inteira)':'Excluir esta compra'} onClick={()=>p.remove(entry)} className="rounded-full p-2 text-zinc-400 hover:bg-red-50 hover:text-red-600"><Trash2 size={15}/></button></>}
       <button aria-label={`Ações de ${entry.description}`} aria-expanded={isExpanded} onClick={()=>setExpanded(isExpanded?'':entry.id)} className="rounded-full p-2 text-zinc-400 hover:bg-white hover:text-[#191918]"><ChevronDown size={15} className={`transition-transform duration-300 ${isExpanded?'rotate-180':''}`}/></button>
      </div>
