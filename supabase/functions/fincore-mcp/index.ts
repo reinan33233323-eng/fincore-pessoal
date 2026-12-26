@@ -78,9 +78,17 @@ function pick<T extends { name: string }>(list: T[], wanted: unknown, label: str
 }
 const pickCenter = (lk: Lookups, v: unknown) => pick(lk.centers.map((n) => ({ name: n })), v, "Centro de custo").name;
 
+// Some clients keep an old schema and send the list as text: JSON ('["a","b"]') or separated by commas.
+function parseTagText(text: string): unknown {
+  const value = text.trim();
+  if (!value.startsWith("[")) return value ? value.split(",") : [];
+  try { return JSON.parse(value); } catch { return null; }
+}
+
 // Preserve the first spelling and order. Each array item is a single tag, even with a comma.
 function normalizeTags(input: unknown): string[] {
   if (input === undefined) return [];
+  if (typeof input === "string") input = parseTagText(input);
   if (!Array.isArray(input) || input.some((item) => typeof item !== "string")) {
     throw new Error("tags deve ser uma lista de textos. Use [] para remover todas.");
   }
