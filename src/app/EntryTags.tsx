@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import { Plus, Tag, X } from 'lucide-react';
-import { addTags, tagColor, tagKey } from '../lib/entryTags';
+import { addTags, matchesTags, tagColor, tagKey, tagTotal } from '../lib/entryTags';
+import { fmt } from './shared';
 import { Popover, PopoverTrigger, PopoverContent } from './components/ui/popover';
 
 const chipStyle = (tag: string) => ({ backgroundColor: tagColor(tag).background, color: tagColor(tag).text });
@@ -79,6 +80,35 @@ export function TagPicker({ selected, setSelected, draft, setDraft, options }: R
         <Dot tag={tag}/>{tag}
       </button>)}
     </div>}
+  </div>;
+}
+
+/** Values of the filtered tags. Only appears while a tag is selected. */
+export function TagTotals({ entries, selected, period }: { entries: any[]; selected: string[]; period: string }) {
+  if (!selected.length) return null;
+  const total = tagTotal(entries);
+  const onlyIncome = total.expense === 0 && total.income > 0;
+  return <div role="status" aria-label="Total das tags filtradas" className="fc-menu mt-3 rounded-2xl bg-zinc-50 px-4 py-3 ring-1 ring-zinc-200/70">
+    <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+      <div>
+        <p className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-500">
+          {selected.map(tag => tag ? <span key={tag} className={chip} style={chipStyle(tag)}>{tag}</span> : <span key="" className={`${chip} bg-zinc-200 text-zinc-700`}>Sem tags</span>)}
+          <span>{period} · {total.count} {total.count === 1 ? 'item' : 'itens'}</span>
+        </p>
+        <p className="mt-1.5 text-2xl font-semibold tracking-[-0.03em] tabular-nums">{fmt(onlyIncome ? total.income : total.expense)}</p>
+      </div>
+      {!onlyIncome && <dl className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-zinc-500">
+        <div><dt>Pago</dt><dd className="text-sm font-semibold tabular-nums text-emerald-600">{fmt(total.paid)}</dd></div>
+        <div><dt>Falta pagar</dt><dd className="text-sm font-semibold tabular-nums text-red-600">{fmt(total.open)}</dd></div>
+        {total.income > 0 && <div><dt>Receitas</dt><dd className="text-sm font-semibold tabular-nums text-zinc-900">{fmt(total.income)}</dd></div>}
+      </dl>}
+    </div>
+    {selected.length > 1 && <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1 border-t border-zinc-200/70 pt-2.5 text-xs">
+      {selected.map(tag => {
+        const own = tagTotal(entries.filter(entry => matchesTags(entry, [tag])));
+        return <li key={tag} className="flex items-center gap-1.5">{tag && <Dot tag={tag}/>}<span className="text-zinc-600">{tag || 'Sem tags'}</span><b className="tabular-nums">{fmt(own.expense || own.income)}</b></li>;
+      })}
+    </ul>}
   </div>;
 }
 
