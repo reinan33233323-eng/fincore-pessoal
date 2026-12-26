@@ -1,14 +1,24 @@
 import { useId, useRef, useState } from 'react';
 import { Plus, Tag, X } from 'lucide-react';
-import { addTags, tagKey } from '../lib/entryTags';
+import { addTags, tagColor, tagKey } from '../lib/entryTags';
 import { Popover, PopoverTrigger, PopoverContent } from './components/ui/popover';
 
-const chip = 'inline-flex max-w-full items-center gap-1 rounded-md bg-teal-50 px-2 py-1 text-[11px] font-semibold leading-tight text-teal-800 ring-1 ring-inset ring-teal-200';
+const chipStyle = (tag: string) => ({ backgroundColor: tagColor(tag).background, color: tagColor(tag).text });
+const Dot = ({ tag }: { tag: string }) => <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: tagColor(tag).background }}/>;
+const chip = 'inline-flex max-w-full items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold leading-tight shadow-sm';
 
 export function TagChips({ tags }: { tags?: string[] }) {
   if (!tags?.length) return null;
   return <span className="inline-flex max-w-full flex-wrap gap-1">
-    {tags.map(tag => <span key={tag} className={chip}><span className="break-all">#{tag}</span></span>)}
+    {tags.map(tag => <span key={tag} className={chip} style={chipStyle(tag)}><span className="break-all">{tag}</span></span>)}
+  </span>;
+}
+
+/** Colored edge that makes tagged rows easy to scan. The parent row must be positioned. */
+export function TagStripe({ tags }: { tags?: string[] }) {
+  if (!tags?.length) return null;
+  return <span aria-hidden="true" className="absolute inset-y-1.5 left-0 flex w-1 flex-col overflow-hidden rounded-full">
+    {tags.map(tag => <span key={tag} className="flex-1" style={{ backgroundColor: tagColor(tag).background }}/>)}
   </span>;
 }
 
@@ -45,8 +55,8 @@ export function TagPicker({ selected, setSelected, draft, setDraft, options }: R
     <label htmlFor={id} className="block text-xs font-bold">Tags <span className="font-normal text-zinc-500">(opcional)</span></label>
     <div className="mt-1.5 flex flex-wrap items-center gap-1.5 rounded-xl border bg-zinc-50 p-2 focus-within:ring-1 focus-within:ring-zinc-600">
       {selected.map(tag => <button key={tag} type="button" aria-label={`Remover tag ${tag}`}
-        className={`${chip} min-h-7 hover:bg-teal-100`} onClick={() => setSelected(selected.filter(name => name !== tag))}>
-        <span className="break-all">#{tag}</span><X size={13} className="shrink-0"/>
+        className={`${chip} min-h-7 hover:brightness-95`} style={chipStyle(tag)} onClick={() => setSelected(selected.filter(name => name !== tag))}>
+        <span className="break-all">{tag}</span><X size={13} className="shrink-0"/>
       </button>)}
       <input id={id} ref={input} value={draft} autoComplete="off" enterKeyHint="done" placeholder="Digite ou escolha uma tag"
         className="min-w-0 flex-1 basis-40 bg-transparent px-1 py-1 text-base font-normal outline-none sm:text-sm"
@@ -65,8 +75,8 @@ export function TagPicker({ selected, setSelected, draft, setDraft, options }: R
     {active && <p className="mt-1.5 text-xs text-zinc-500">Use o botão + ou Enter para adicionar mais de uma tag.</p>}
     {active && suggestions.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5">
       {suggestions.map(tag => <button type="button" key={tag} onMouseDown={event => event.preventDefault()}
-        onClick={() => add(tag)} className="max-w-full break-all rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-teal-50">
-        #{tag}
+        onClick={() => add(tag)} className="inline-flex max-w-full items-center gap-1.5 break-all rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100">
+        <Dot tag={tag}/>{tag}
       </button>)}
     </div>}
   </div>;
@@ -88,7 +98,7 @@ export function TagFilter({ options, selected, onChange }: FilterProps) {
         className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium ${selected.length ? 'bg-teal-800 text-white' : 'text-zinc-600 hover:bg-white'}`}>
         <Tag size={14}/>
         <span className="max-w-28 truncate">
-          {selected.length === 1 ? (selected[0] ? '#' + selected[0] : 'Sem tags') : selected.length ? `Tags (${selected.length})` : 'Tags'}
+          {selected.length === 1 ? (selected[0] || 'Sem tags') : selected.length ? `Tags (${selected.length})` : 'Tags'}
         </span>
       </button>
     </PopoverTrigger>
@@ -105,7 +115,7 @@ export function TagFilter({ options, selected, onChange }: FilterProps) {
           return <label key={tag} className="flex cursor-pointer items-center gap-2 rounded-lg p-2 hover:bg-zinc-50">
             <input type="checkbox" className="h-4 w-4 shrink-0 accent-teal-700" checked={checked}
               onChange={() => onChange(checked ? selected.filter(name => tagKey(name) !== tagKey(tag)) : [...selected, tag])}/>
-            <span className="break-all">{tag ? '#' + tag : 'Sem tags'}</span>
+            {tag && <Dot tag={tag}/>}<span className="break-all">{tag || 'Sem tags'}</span>
           </label>;
         })}
       </div>
