@@ -253,3 +253,26 @@ summary::-webkit-details-marker { display: none; }
 /* Cartões dentro de grids não podem crescer além da coluna por causa de
    gráficos/tabelas roláveis: o conteúdo rola, o cartão não estoura a tela. */
 .fc-card, .fc-card-soft { min-width: 0; }
+
+/* ——— Celular: visual próprio (até 767px) ——— */
+.fc-mobile-screen { animation: fc-fade 220ms var(--ease-out) backwards; scrollbar-width: none; }
+.fc-mobile-screen::-webkit-scrollbar { display: none; }
+@media (max-width: 767px) {
+  body { background: #121214; -webkit-tap-highlight-color: transparent; }
+  /* Campos com 16px não disparam o zoom automático do iPhone. */
+  input:not([type="checkbox"]):not([type="radio"]):not([class*="text-2xl"]):not(.fc-amount), select, textarea { font-size: 16px !important; }
+  .fc-amount { height: 5rem; border: 0 !important; background: transparent !important; box-shadow: none !important; color: #fff; font-size: 3.25rem !important; font-weight: 600 !important; letter-spacing: -0.055em; padding: 0 0 0 3.5rem !important; caret-color: #34d399; }
+  .fc-amount::placeholder { color: rgb(255 255 255 / 0.3); }
+  div:has(> .fc-amount) > span { left: 0; color: rgb(255 255 255 / 0.5); font-size: 1.5rem; }
+  /* Janelas viram folhas que sobem de baixo. */
+  .fc-overlay.items-center, .fixed.inset-0.items-center:has(> [role="dialog"]) { align-items: flex-end !important; padding: 0 !important; }
+  .fc-overlay.items-center > *, .fixed.inset-0.items-center > [role="dialog"], [data-slot="dialog-content"] {
+    width: 100% !important; max-width: none !important; max-height: 92dvh !important; overflow-y: auto; border-radius: 2rem 2rem 0 0 !important;
+    padding-bottom: calc(1.5rem + env(safe-area-inset-bottom)); animation: fc-sheet 420ms var(--ease-drawer) backwards !important;
+  }
+  [data-slot="dialog-content"] { top: auto !important; bottom: 0 !important; left: 0 !important; translate: 0 0 !important; }
+  /* Áreas de consulta: campos ocupam a largura toda e nada vaza para o lado. */
+  .fc-screen label:has(> select, > input:not([type="checkbox"]):not([type="radio"])) { width: 100%; }
+  .fc-screen label > select, .fc-screen label > input:not([type="checkbox"]):not([type="radio"]) { width: 100%; max-width: 100%; }
+}
+@keyframes fc-sheet { from { transform: translateY(100%); } }

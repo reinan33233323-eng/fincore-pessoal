@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { initialCardId } from '../lib/cardSelection';
 import { searchTags } from '../lib/entryTags';
 import CreditInvoiceView from './CreditInvoiceView';
+import type { Shell } from './mobile/shell';
 import RecurrenceScopeDialog from './RecurrenceScopeDialog';
 import { seriesTargets, type SeriesScope } from '../lib/seriesScope';
 import { BankPicker } from './BankLogo';
@@ -16,10 +17,10 @@ import { CurrencyInput, fmt, parseMoney } from './shared';
 
 const field='mt-1 block w-full rounded-xl border bg-zinc-50 p-2.5 text-sm font-normal';
 const button='rounded-full bg-[#191918] px-4 py-2.5 hover:bg-black shadow-[0_8px_20px_-10px_rgba(24,24,27,0.8)] text-sm font-bold text-white disabled:opacity-50';
-type Props={/** Abre o formulário de nova compra ao montar (Lançamento rápido → Mais detalhes). */startPurchase?:boolean;categories?:any[];payments?:CardPayment[];cards:CreditCard[];setCards:(fn:(old:CreditCard[])=>CreditCard[])=>void;banks:Bank[];entries:any[];focus?:{cardId:string;month:string}|null;
+type Props={mobile?:Shell|null;/** Abre o formulário de nova compra ao montar (Lançamento rápido → Mais detalhes). */startPurchase?:boolean;categories?:any[];payments?:CardPayment[];cards:CreditCard[];setCards:(fn:(old:CreditCard[])=>CreditCard[])=>void;banks:Bank[];entries:any[];focus?:{cardId:string;month:string}|null;
  onRefresh:()=>Promise<void>;onPlans:()=>void;onEntries:(month:string)=>void;
  renderForm:(editing:any,save:(data:any,scope:'one'|'series',parts?:{date:string;amount:string}[])=>Promise<void>,close:()=>void,card:CreditCard,onDelete:(()=>void)|undefined,scope?:SeriesScope)=>ReactNode};
-export default function CreditCards({startPurchase=false,cards,setCards,banks,entries,onRefresh,onPlans,onEntries,renderForm,focus,payments=[],categories:categoryDefinitions=[]}:Props) {
+export default function CreditCards({mobile=null,startPurchase=false,cards,setCards,banks,entries,onRefresh,onPlans,onEntries,renderForm,focus,payments=[],categories:categoryDefinitions=[]}:Props) {
  const today=localDateKey(new Date());
  const pendingSave=useRef<{key:string;rows:any[]}|null>(null);
  const [cardId,setCardId]=useState(()=>initialCardId(cards,focus?.cardId)),[month,setMonth]=useState(()=>focus?.month||(cards.find(c=>c.id===initialCardId(cards,focus?.cardId))?invoiceDate(today,cards.find(c=>c.id===initialCardId(cards,focus?.cardId))!).slice(0,7):localMonthKey(new Date())));
@@ -113,9 +114,10 @@ export default function CreditCards({startPurchase=false,cards,setCards,banks,en
  const askDelete=(entry:any)=>{setPurchaseOpen(false);setEditingPurchase(null);setDeleting(entry);};
  const newCard=()=>{setEditing('');setName('');setClosing('25');setDue('5');setIncludeInBalance(true);setCardFormOpen(true);};
  const editCard=()=>{if(card){setEditing(card.id);setName(card.name);setClosing(String(card.closing_day));setDue(String(card.due_day));setIncludeInBalance(card.include_in_balance!==false);setCardFormOpen(true);}};
- return <div className="space-y-4">
- {error&&<p role="alert" className="mx-auto max-w-[920px] rounded-xl bg-red-50 p-3 text-sm font-bold text-red-700">{error}</p>}{message&&<p role="status" className="mx-auto max-w-[920px] rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{message}</p>}
- {card&&cycle?<CreditInvoiceView cards={[...cards].sort((a,b)=>Number(b.id===initialCardId(cards))-Number(a.id===initialCardId(cards)))} cardId={cardId} month={month} cycle={cycle} today={today}
+ return <div className={mobile?"relative":"space-y-4"}>
+ {mobile&&(error||message)&&<p role={error?"alert":"status"} onClick={()=>{setError("");setMessage("");}} className={`fixed inset-x-4 top-[calc(0.75rem+env(safe-area-inset-top))] z-[30] rounded-2xl p-4 text-sm font-semibold text-white shadow-xl ${error?"bg-red-600":"bg-emerald-700"}`}>{error||message}</p>}
+ {!mobile&&error&&<p role="alert" className="mx-auto max-w-[920px] rounded-xl bg-red-50 p-3 text-sm font-bold text-red-700">{error}</p>}{!mobile&&message&&<p role="status" className="mx-auto max-w-[920px] rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{message}</p>}
+ {card&&cycle?<CreditInvoiceView mobile={mobile} cards={[...cards].sort((a,b)=>Number(b.id===initialCardId(cards))-Number(a.id===initialCardId(cards)))} cardId={cardId} month={month} cycle={cycle} today={today}
    controlOnly={card.include_in_balance===false} total={selectedSummary.total} paid={selectedSummary.paid} pending={total} nextTotal={nextSummary.total} invoice={invoice} rows={list} categories={categoryDefinitions} banks={banks}
    search={search} setSearch={setSearch} category={category} setCategory={setCategory} center={center} setCenter={setCenter} status={statusFilter} setStatus={setStatusFilter}
    selectCard={value=>{setCardId(value);const selected=cards.find(c=>c.id===value);if(selected)selectMonth(invoiceDate(today,selected).slice(0,7),true);}}

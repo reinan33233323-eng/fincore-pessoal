@@ -56,10 +56,15 @@ import { renamedCategoryEntries, categorySelection } from "../lib/categories";
 import { sameMonthParts, monthlyParts } from "../lib/installments";
 import CreditCards from "./CreditCards";
 import { TagPicker, useEntryTags } from "./EntryTags";
+import { AlertSheet, MOBILE_TABS, MoreSheet, TabBar, TopBar, type Shell } from "./mobile/shell";
+import { INK, PullArea, useMobile } from "./mobile/ui";
+import MobileHome from "./mobile/MobileHome";
+import MobileFlow from "./mobile/MobileFlow";
+import MobileEntries from "./mobile/MobileEntries";
 import { FIXED_TAGS, searchTags, tagOptions } from "../lib/entryTags";
 import QuickEntry, { type QuickDraft } from "./QuickEntry";
 import { quickBankEntry, quickCardData } from "../lib/quickEntry";
-import { adjustmentEntry, cardPaymentEntries, invoiceDate, invoiceCycle, type BalanceAdjustment, type CardPayment, type CreditCard as PersonalCreditCard } from "../lib/credit";
+import { adjustmentEntry, cardPaymentEntries, invoiceDate, invoiceCycle, invoiceMonthSummary, type BalanceAdjustment, type CardPayment, type CreditCard as PersonalCreditCard } from "../lib/credit";
 import { affectsBankCash, reportingDate, reportingPeriod, cashDate, cashPosition, pendingPeriodBalance, type BankReference } from "../lib/finance";
 import { entryValue, summarizeFinancialEntries, summarizeBank, localDateKey, localMonthKey } from "../lib/finance";
 import { snapshotFile, unreadableFileMessage } from "../lib/files";
@@ -3321,6 +3326,8 @@ function App() {
     [overdueKind, setOverdueKind] = useState<Kind | "todos">("todos"),
     [notificationsOpen, setNotificationsOpen] = useState(false),
     [menu, setMenu] = useState(false),
+    [alertsOpen, setAlertsOpen] = useState(false),
+    mobile = useMobile(),
     [users, setUsers] = useState<User[]>([]),
     [dataReady, setDataReady] = useState(false),
     [dataError, setDataError] = useState(""),
@@ -4112,16 +4119,67 @@ function App() {
         onOpenApp={() => setScreen(quickBackTo)}
       />
     );
+  // Celular: visual próprio. No computador nada muda.
+  const shell: Shell | null = mobile ? { openMore: () => setMenu(true), openAlerts: () => setAlertsOpen(true), alerts: pending.length } : null;
+  const mobileMain = mobile && MOBILE_TABS.includes(screen);
+  const soon = localDateKey(new Date(Date.now() + 30 * 864e5));
+  const listProps = {
+    entries: list,
+    availableTags: tagOptions([{ tags: FIXED_TAGS }, ...visible.filter(x => !x.creditCardId)]),
+    categories: categories,
+    banks: banks,
+    month: month,
+    move: move,
+    isMaster: isMaster,
+    actual: monthCashForecast.actual,
+    projected: monthCashClosing,
+    bankForecast: monthBankForecast,
+    openNew: open,
+    search: search,
+    setSearch: setSearch,
+    entryFilter: entryFilter,
+    setEntryFilter: setEntryFilter,
+    unit: filter,
+    setUnit: setFilter,
+    units: allowedUnits,
+    contact: counterpartyFilter,
+    setContact: setCounterpartyFilter,
+    contacts: counterparties,
+    periodMode: periodMode,
+    setPeriodMode: setPeriodMode,
+    periodFrom: periodFrom,
+    setPeriodFrom: setPeriodFrom,
+    periodTo: periodTo,
+    setPeriodTo: setPeriodTo,
+    overdueKind: overdueKind,
+    setOverdueKind: setOverdueKind,
+    settle: settle,
+    edit: (x: Entry)=>(x.balanceAdjustment||x.creditCardId||x.cardPayment)?openFinancialEntry(x):x.seriesId?setScopeDialog({entry:x,action:"editar"}):(setEditScope("one"),setEditing(x),setModal(x.kind)),
+    open: (x: Entry)=>{if(x.balanceAdjustment||x.creditCardId||x.cardPayment){openFinancialEntry(x);return;}if(x.seriesId){setScopeDialog({entry:x,action:"editar"});return;}setEditScope("one");setEditing(x);setModal(x.kind);},
+    editCategory: canCreatePlans?setEditingCategory:undefined,
+    remove: (x: Entry)=>x.balanceAdjustment?openAdjustment(x.id,true):x.cardPayment?removeCardPayment(x):x.creditCardId?openFinancialEntry(x):x.seriesId?setScopeDialog({entry:x,action:"excluir"}):remove(x,"one"),
+  };
+  const cardsScreen = (
+            <CreditCards mobile={shell} categories={categories} key={`${cardFocus?.cardId||''}:${cardFocus?.month||''}`} cards={cards} setCards={setCards} banks={banks} entries={[...entries, ...cardPaymentEntries(cardPayments, cards)]} payments={cardPayments} onRefresh={refreshPersonal} focus={cardFocus} onPlans={()=>setScreen("categorias")} onEntries={(invoiceMonth)=>{setMonth(new Date(`${invoiceMonth}-01T12:00:00`));setSearch("");setFilter("Todos");setEntryFilter("todos");setPeriodMode("mes");setCounterpartyFilter("todos");setOverdueKind("todos");setScreen("lancamentos");}}
+              startPurchase={Boolean(cardDraft)}
+              renderForm={(purchase,savePurchase,close,card,onDelete,scope)=><EntryForm availableTags={availableTags} key={`${purchase?.id||'new'}:${scope||'one'}`} scope={scope} onCreateCategory={canCreatePlans?createEntryCategory:undefined} onDelete={onDelete} kind="despesa" cardMode={card} draft={!purchase && cardDraft?.cardId===card.id ? cardDraft.data : null} onNewCategory={(unit,kind)=>setCategoryModal({unit,kind})} onNewCenter={()=>setCenterModal(true)} categories={categories} contacts={contacts} contactsTableReady={contactsTableReady} allowedUnits={allowedUnits} banks={banks} allowIncome={false} editing={purchase} close={()=>{setCardDraft(null);close();}} save={async(...args)=>{await savePurchase(...args);setCardDraft(null);}} />}
+            />
+  );
   return (
     <div className="flex h-dvh overflow-hidden bg-[#f4f4f5]">
-      {menu && (
+      {shell && <>
+        <TabBar screen={screen} go={goTo} quick={openQuickEntry} create={open} allowed={screenAllowed} />
+        <MoreSheet open={menu} onClose={() => setMenu(false)} items={nav.filter((x) => !MOBILE_TABS.includes(x.id) && screenAllowed(x.id))} go={goTo} user={currentUser} logout={logout} />
+        <AlertSheet open={alertsOpen} onClose={() => setAlertsOpen(false)} rows={pending} today={today} settle={settle} />
+      </>}
+      {!mobile && menu && (
         <div
           aria-hidden
           onClick={() => setMenu(false)}
           className="fc-overlay fixed inset-0 z-[25] bg-zinc-950/40 backdrop-blur-[2px] lg:hidden"
         />
       )}
-      <nav
+      {!mobile && <nav
         aria-label="Navegação principal"
         className="fixed inset-x-0 bottom-0 z-[24] border-t border-black/[0.06] bg-white/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden"
       >
@@ -4156,9 +4214,9 @@ function App() {
             Mais
           </button>
         </div>
-      </nav>
+      </nav>}
       <aside
-        className={`fixed z-30 fc-grain flex h-full w-64 shrink-0 flex-col bg-[radial-gradient(120%_60%_at_0%_0%,#2a2a2d_0%,#18181b_55%,#0e0e10_100%)] text-white shadow-[inset_-1px_0_0_rgba(255,255,255,0.06)] transition-transform duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] lg:relative ${menu ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}
+        className={`${mobile ? "hidden" : ""} fixed z-30 fc-grain flex h-full w-64 shrink-0 flex-col bg-[radial-gradient(120%_60%_at_0%_0%,#2a2a2d_0%,#18181b_55%,#0e0e10_100%)] text-white shadow-[inset_-1px_0_0_rgba(255,255,255,0.06)] transition-transform duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] lg:relative ${menu ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}
       >
         <div className="relative z-[1] flex items-center justify-between border-b border-white/[0.07] px-4 py-6">
           <div className="min-w-0 flex-1 text-center">
@@ -4213,7 +4271,8 @@ function App() {
         </div>
       </aside>
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="relative z-20 flex items-center justify-between border-b border-black/[0.06] bg-white/80 px-4 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] backdrop-blur-xl lg:px-5 lg:py-3.5">
+        {shell && !mobileMain && <div className={`shrink-0 pb-4 ${INK}`}><TopBar title={nav.find((x) => x.id === screen)?.text ?? "FinCore"} shell={shell} back={() => goTo("dashboard")} /></div>}
+        {!mobile && <header className="relative z-20 flex items-center justify-between border-b border-black/[0.06] bg-white/80 px-4 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] backdrop-blur-xl lg:px-5 lg:py-3.5">
           <div className="flex min-w-0 gap-3">
             <div className="min-w-0">
               <h1 className="text-[15px] font-semibold tracking-[-0.02em] text-[#191918]">
@@ -4347,7 +4406,19 @@ function App() {
               )}
             </div>
           </div>
-        </header>
+        </header>}
+        {shell && mobileMain ? <PullArea key={screen} busy={refreshing} onRefresh={() => setSyncVersion((value) => value + 1)} className="fc-mobile-screen min-h-0 flex-1 overflow-y-auto overscroll-y-contain bg-[#121214]">
+          {screen === "dashboard" ? (
+            <MobileHome shell={shell} month={month} monthKey={key} move={move} today={today} days={monthCashForecast.months[0].days} actual={monthCashForecast.actual} closing={monthCashClosing} accounts={monthBankForecast.accounts}
+              entries={visible} cards={cards} categories={categories} spending={current} income={totals.totalIncome} expense={totals.totalExpense}
+              upcoming={cardInvoices(balanceVisible.filter((x) => x.status === "previsto" && x.date >= today && x.date <= soon), cards).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 12)}
+              invoices={cards.map((card) => { const due = invoiceDate(today, card), summary = invoiceMonthSummary(visible, card.id, due.slice(0, 7)); return { id: card.id, name: card.name, month: due.slice(0, 7), due, total: summary.total, pending: summary.pending, control: card.include_in_balance === false }; }).sort((a, b) => Number(a.control) - Number(b.control))}
+              settle={settle} go={goTo} drill={(title, items) => drillTo(title, items)} openEntry={quickEdit}
+              openInvoice={(cardId, invoiceMonth) => { setCardFocus({ cardId, month: invoiceMonth }); setScreen("cartoes"); }} />
+          ) : screen === "fluxo" && isMaster ? (
+            <MobileFlow shell={shell} entries={visible} references={bankReferences} banks={banks} cards={cards} today={today} />
+          ) : screen === "cartoes" ? cardsScreen : <MobileEntries p={listProps} shell={shell} today={today} />}
+        </PullArea> :
         <div key={screen} className={`${screen === "lancamentos" ? "min-h-0 flex-1 overflow-hidden p-3 sm:p-5" : screen === "cartoes" ? "fc-screen flex-1 overflow-y-auto p-3 sm:p-5" : "fc-screen flex-1 overflow-y-auto p-4 sm:p-6"} pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-6`}>
           {screen === "dashboard" ? (
             <>
@@ -4649,10 +4720,7 @@ function App() {
           ) : screen === "fluxo" && isMaster ? (
             <CashFlow references={bankReferences} centers={allowedUnits} initialMonth={key} entries={visible} banks={banks} cards={cards} onRefresh={refreshPersonal} onAccounts={()=>setScreen("contas")} />
           ) : screen === "cartoes" ? (
-            <CreditCards categories={categories} key={`${cardFocus?.cardId||''}:${cardFocus?.month||''}`} cards={cards} setCards={setCards} banks={banks} entries={[...entries, ...cardPaymentEntries(cardPayments, cards)]} payments={cardPayments} onRefresh={refreshPersonal} focus={cardFocus} onPlans={()=>setScreen("categorias")} onEntries={(invoiceMonth)=>{setMonth(new Date(`${invoiceMonth}-01T12:00:00`));setSearch("");setFilter("Todos");setEntryFilter("todos");setPeriodMode("mes");setCounterpartyFilter("todos");setOverdueKind("todos");setScreen("lancamentos");}}
-              startPurchase={Boolean(cardDraft)}
-              renderForm={(purchase,savePurchase,close,card,onDelete,scope)=><EntryForm availableTags={availableTags} key={`${purchase?.id||'new'}:${scope||'one'}`} scope={scope} onCreateCategory={canCreatePlans?createEntryCategory:undefined} onDelete={onDelete} kind="despesa" cardMode={card} draft={!purchase && cardDraft?.cardId===card.id ? cardDraft.data : null} onNewCategory={(unit,kind)=>setCategoryModal({unit,kind})} onNewCenter={()=>setCenterModal(true)} categories={categories} contacts={contacts} contactsTableReady={contactsTableReady} allowedUnits={allowedUnits} banks={banks} allowIncome={false} editing={purchase} close={()=>{setCardDraft(null);close();}} save={async(...args)=>{await savePurchase(...args);setCardDraft(null);}} />}
-            />
+            cardsScreen
           ) : screen === "contatos" ? (
             <ContactsScreen
               contacts={contacts}
@@ -4814,19 +4882,9 @@ function App() {
               <p className="fc-sub px-1">Valores de {labelMonth(month)}.</p>
             </div>
           ) : (
-            <Transactions entries={list} availableTags={tagOptions([{ tags: FIXED_TAGS }, ...visible.filter(x => !x.creditCardId)])} categories={categories} banks={banks} month={month} move={move} isMaster={isMaster}
-              actual={monthCashForecast.actual} projected={monthCashClosing} bankForecast={monthBankForecast}
-              openNew={open} search={search} setSearch={setSearch} entryFilter={entryFilter} setEntryFilter={setEntryFilter}
-              unit={filter} setUnit={setFilter} units={allowedUnits} contact={counterpartyFilter} setContact={setCounterpartyFilter} contacts={counterparties}
-              periodMode={periodMode} setPeriodMode={setPeriodMode} periodFrom={periodFrom} setPeriodFrom={setPeriodFrom} periodTo={periodTo} setPeriodTo={setPeriodTo}
-              overdueKind={overdueKind} setOverdueKind={setOverdueKind} settle={settle}
-              edit={(x)=>(x.balanceAdjustment||x.creditCardId||x.cardPayment)?openFinancialEntry(x):x.seriesId?setScopeDialog({entry:x,action:"editar"}):(setEditScope("one"),setEditing(x),setModal(x.kind))}
-              open={(x)=>{if(x.balanceAdjustment||x.creditCardId||x.cardPayment){openFinancialEntry(x);return;}if(x.seriesId){setScopeDialog({entry:x,action:"editar"});return;}setEditScope("one");setEditing(x);setModal(x.kind);}}
-              editCategory={canCreatePlans?setEditingCategory:undefined}
-              remove={(x)=>x.balanceAdjustment?openAdjustment(x.id,true):x.cardPayment?removeCardPayment(x):x.creditCardId?openFinancialEntry(x):x.seriesId?setScopeDialog({entry:x,action:"excluir"}):remove(x,"one")}
-            />
+            <Transactions {...listProps} />
           )}
-        </div>
+        </div>}
       </main>
       {settling && <SettlementDialog key={settling.id} entry={settling} banks={banks} today={today}
         close={() => setSettling(null)}
