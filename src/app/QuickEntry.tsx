@@ -1,6 +1,7 @@
 import { FormEvent, useMemo, useState } from 'react';
 import { ArrowLeft, Check, CreditCard as CardIcon, SlidersHorizontal } from 'lucide-react';
 import { TagPicker, useEntryTags } from './EntryTags';
+import { CatIcon, haptic, useMobile } from './mobile/ui';
 import CategoryPicker from './CategoryPicker';
 import BankLogo from './BankLogo';
 import { CurrencyInput, fmt, parseMoney } from './shared';
@@ -32,6 +33,7 @@ export default function QuickEntry({ availableTags, banks, cards, categories, un
  onOpenApp: () => void;
 }) {
  const tags = useEntryTags(availableTags);
+ const mobile = useMobile(), [allCategories, setAllCategories] = useState(false);
  const today = localDateKey(new Date());
  const [source, setSource] = useState<QuickSource | null>(() => pickSource(read(SOURCE_KEY), banks, cards));
  const [unit, setUnit] = useState(() => { const saved = read(UNIT_KEY); return units.some(u => u.name === saved) ? saved! : units[0]?.name ?? ''; });
@@ -78,26 +80,28 @@ export default function QuickEntry({ availableTags, banks, cards, categories, un
  const field = 'mt-1.5 block w-full rounded-xl border bg-zinc-50 p-3 text-base font-normal';
 
  return (
-  <div className="min-h-dvh bg-zinc-100 pb-10">
+  <div className="min-h-dvh bg-zinc-100 pb-10 max-md:bg-[#121214] max-md:pb-0">
    <header className="flex items-center justify-between px-4 pb-2 pt-[max(1rem,env(safe-area-inset-top))]">
-    <img src={`${import.meta.env.BASE_URL}fincore-pessoal-logo.svg`} alt="Fincore Pessoal" className="h-7" />
-    <button type="button" onClick={onOpenApp} className="flex items-center gap-1.5 rounded-full bg-white px-3 py-2 text-xs font-bold text-zinc-700 shadow-sm">
+    <img src={`${import.meta.env.BASE_URL}fincore-pessoal-logo.svg`} alt="Fincore Pessoal" className="h-7 max-md:hidden" />
+    <h1 className="text-[22px] font-semibold tracking-[-0.04em] text-white md:hidden">Quanto foi?</h1>
+    <button type="button" onClick={onOpenApp} className="flex items-center gap-1.5 rounded-full bg-white px-3 py-2 text-xs font-bold text-zinc-700 shadow-sm max-md:min-h-10 max-md:bg-white/10 max-md:px-4 max-md:text-white">
      <ArrowLeft size={14} aria-hidden /> Voltar
     </button>
    </header>
 
-   <form onSubmit={submit} className="mx-4 mt-2 space-y-5 rounded-3xl bg-white p-5 shadow-sm">
-    <h1 className="text-lg font-bold">Lançamento rápido</h1>
+   <form onSubmit={submit} className="mx-4 mt-2 space-y-5 rounded-3xl bg-white p-5 shadow-sm max-md:mx-0 max-md:mt-0 max-md:min-h-[calc(100dvh-4rem)] max-md:rounded-none max-md:bg-transparent max-md:p-0">
+    <h1 className="text-lg font-bold max-md:hidden">Lançamento rápido</h1>
 
     {!current ? (
      <p className="rounded-xl bg-zinc-50 p-4 text-sm text-zinc-600">
       Cadastre um banco ou cartão em <button type="button" onClick={onOpenApp} className="font-bold underline">Contas ou Cartões</button> para lançar por aqui.
      </p>
     ) : (<>
-     <label className="block text-xs font-bold">
+     <label className="block text-xs font-bold max-md:px-5 max-md:pb-2 max-md:text-white/60">
       Valor
-      <CurrencyInput value={amount} onChange={v => { setAmount(v); setDone(''); }} className="!py-4 !text-2xl !font-bold" />
+      <CurrencyInput value={amount} onChange={v => { setAmount(v); setDone(''); }} className={mobile ? "fc-amount" : "!py-4 !text-2xl !font-bold"} />
      </label>
+     <div className="space-y-5 max-md:min-h-[70dvh] max-md:space-y-6 max-md:rounded-t-[2rem] max-md:bg-white max-md:px-5 max-md:pb-[calc(2rem+env(safe-area-inset-bottom))] max-md:pt-6">
 
      <fieldset>
       <legend className="text-xs font-bold">Onde pagou</legend>
@@ -115,10 +119,14 @@ export default function QuickEntry({ availableTags, banks, cards, categories, un
       </div>
      </fieldset>
 
-     <label className="block text-xs font-bold">
+     {mobile ? <fieldset>
+      <legend className="text-xs font-bold">Categoria</legend>
+      <div className="mt-2 grid grid-cols-4 gap-x-2 gap-y-3">{(allCategories ? available : [...available.filter(c => c.name === category), ...available.filter(c => c.name !== category)].slice(0, 8)).map(c => <button key={c.name} type="button" aria-pressed={category === c.name} onClick={() => { haptic(); setCategory(c.name); }} className="flex min-w-0 flex-col items-center gap-1.5 text-center"><span className={`rounded-[1.2rem] p-1 ${category === c.name ? 'ring-[3px] ring-[#121214]' : ''}`}><CatIcon entry={{ category: c.name, kind: 'despesa', unit }} categories={categories} size={52}/></span><span className={`line-clamp-2 w-full text-[11px] leading-tight ${category === c.name ? 'font-bold' : 'text-zinc-600'}`}>{c.name.replaceAll('/', ' / ')}</span></button>)}</div>
+      {available.length > 8 && <button type="button" onClick={() => setAllCategories(!allCategories)} className="mt-3 h-11 w-full rounded-2xl bg-zinc-100 text-sm font-semibold">{allCategories ? 'Mostrar menos' : `Ver todas as ${available.length}`}</button>}
+     </fieldset> : <label className="block text-xs font-bold">
       Categoria
-      <CategoryPicker value={category} onChange={setCategory} options={available} />
-     </label>
+      {!mobile && <CategoryPicker value={category} onChange={setCategory} options={available} />}
+     </label>}
 
      <label className="block text-xs font-bold">
       Descrição <span className="font-normal text-zinc-500">(opcional)</span>
@@ -163,6 +171,7 @@ export default function QuickEntry({ availableTags, banks, cards, categories, un
      <button type="button" onClick={() => onMoreDetails({ source: current, input, amount: quickDraftAmount(amount) })} className="mx-auto flex items-center gap-1.5 text-sm font-semibold text-zinc-600">
       <SlidersHorizontal size={14} aria-hidden /> Mais detalhes
      </button>
+     </div>
     </>)}
    </form>
   </div>

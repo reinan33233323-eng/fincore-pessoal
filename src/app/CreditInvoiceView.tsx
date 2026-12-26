@@ -1,6 +1,8 @@
 import { FIXED_TAGS, matchesTags, tagOptions } from "../lib/entryTags";
 import { TagChips, TagFilter, TagStripe, TagTotals } from "./EntryTags";
 import EntryMarkers from "./EntryMarkers";
+import MobileInvoice from "./mobile/MobileInvoice";
+import type { Shell } from "./mobile/shell";
 import { useEffect, useState } from 'react';
 import { ArrowDownUp, CalendarDays, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CreditCard, FileText, MoreVertical, Paperclip, Pencil, PieChart, Plus, ReceiptText, Search, Trash2, Wallet } from 'lucide-react';
 import { entryValue } from '../lib/finance';
@@ -9,6 +11,8 @@ import { Money, fmt } from './shared';
 import BankLogo, { bankBrand } from './BankLogo';
 
 type Props = {
+ /** No celular, a fatura usa o visual próprio. */
+ mobile?:Shell|null;
  cards:{id:string;name:string}[]; cardId:string; month:string; cycle:{start:string;closing:string;due:string}; today:string;
  controlOnly?:boolean;
  total:number; paid:number; pending:number; nextTotal:number; invoice:any[]; rows:any[]; categories:any[]; banks:{id:string;name:string}[];
@@ -46,6 +50,7 @@ export default function CreditInvoiceView(p:Props){
  const [selectedTags,setSelectedTags]=useState<string[]>([]);
  const [expanded,setExpanded]=useState(''),[selecting,setSelecting]=useState(false),[selected,setSelected]=useState<string[]>([]),[showCategories,setShowCategories]=useState(false),[showSearch,setShowSearch]=useState(false),[ascending,setAscending]=useState(false),[more,setMore]=useState(false);
  useEffect(()=>{setExpanded('');setSelected([]);setSelecting(false);setShowCategories(false);setMore(false);},[p.cardId,p.month]);
+ if(p.mobile)return <MobileInvoice p={p} shell={p.mobile} isChecked={isChecked} check={checkPurchase} checkError={checkError}/>;
  const sorted=p.rows.filter(entry=>matchesTags(entry,selectedTags)).sort((a,b)=>{const order=(a.cardPurchaseDate||a.date).localeCompare(b.cardPurchaseDate||b.date);return ascending?order:-order;});
  const categories=[...new Set(p.invoice.map(e=>e.category))].sort() as string[];
  const centers=[...new Set(p.invoice.map(e=>e.unit))].sort() as string[];
