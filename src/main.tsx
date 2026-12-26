@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import "./styles/index.css";
+import { startAutoUpdate } from "./lib/autoUpdate";
 
 const root = createRoot(document.getElementById("root")!);
 const url = import.meta.env.VITE_SUPABASE_URL;
@@ -14,5 +15,6 @@ if (!url || !key || url !== "https://ixujnwupnsggebzisxpp.supabase.co") {
     </main>
   );
 } else {
+  startAutoUpdate();
   import("./app/App.tsx").then(({ default: App }) => root.render(<App />));
 }
