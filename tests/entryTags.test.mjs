@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FIXED_TAGS, addTags, matchesTags, tagColor, searchTags, tagOptions } from '../src/lib/entryTags.ts';
+import { FIXED_TAGS, addTags, matchesTags, tagColor, searchTags, tagOptions, tagTotal } from '../src/lib/entryTags.ts';
 import { quickBankEntry, quickCardData, newCardPurchaseRows } from '../src/lib/quickEntry.ts';
 import { entryEdits } from '../src/lib/entryEdit.ts';
 import { cardInvoices } from '../src/lib/cardLedger.ts';
@@ -64,4 +64,15 @@ test('fixed owner tags are always offered and never match each other', () => {
   const entry = { tags: ['Reinan e Gisele'] };
   assert.ok(matchesTags(entry, ['Reinan e Gisele']));
   assert.ok(!matchesTags(entry, ['Reinan']) && !matchesTags(entry, ['Gisele']));
+});
+
+test('tag total splits paid and open, applies discounts and keeps income apart', () => {
+  const total = tagTotal([
+    { kind: 'despesa', status: 'realizado', amount: 387.89, discount: 7.5 },
+    { kind: 'despesa', status: 'previsto', amount: 0.1 },
+    { kind: 'despesa', status: 'previsto', amount: 0.2 },
+    { kind: 'receita', status: 'previsto', amount: 100 },
+  ]);
+  assert.deepEqual(total, { count: 4, expense: 380.69, paid: 380.39, open: 0.3, income: 100 });
+  assert.deepEqual(tagTotal([]), { count: 0, expense: 0, paid: 0, open: 0, income: 0 });
 });
