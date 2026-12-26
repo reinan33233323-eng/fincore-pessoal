@@ -45,7 +45,7 @@ export function cardInvoices<T extends any>(entries: T[], cards: CreditCard[], b
    amount:Math.round((paid+pending)*100)/100,juros:0,discount:0,status:unsettled?'previsto':'realizado',paidDate:unsettled?null:rows.map(e=>e.paidDate||e.date).sort().at(-1),bankId:bankIds.size===1?sample.bankId||null:null,
    date:[...rows].sort((a,b)=>b.date.localeCompare(a.date))[0].date,
    description:`Fatura ${cards.find(c=>c.id===sample.creditCardId)?.name || 'do cartão'} · ${sample.invoiceMonth || sample.date.slice(0,7)}`,
-   category:'Fatura de cartão',unit:units.length===1?units[0]:'Vários centros de custo',beneficiary:'',notes:`${rows.length} compra(s). Detalhes na área do cartão.`,attachments:[],
+   category:'Fatura de cartão',unit:units.length===1?units[0]:'Vários centros de custo',beneficiary:'',notes:`${rows.length} compra(s). Detalhes na área do cartão.`,attachments:[],tags:[],
    invoiceUnits:units,invoicePaidAmount:paid,invoicePendingAmount:pending,invoiceItemCount:rows.length,invoiceSummary:true});
  }
  return plain as T[];

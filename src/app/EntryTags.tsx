@@ -1,0 +1,116 @@
+import { useId, useRef, useState } from 'react';
+import { Plus, Tag, X } from 'lucide-react';
+import { addTags, tagKey } from '../lib/entryTags';
+import { Popover, PopoverTrigger, PopoverContent } from './components/ui/popover';
+
+const chip = 'inline-flex max-w-full items-center gap-1 rounded-md bg-teal-50 px-2 py-1 text-[11px] font-semibold leading-tight text-teal-800 ring-1 ring-inset ring-teal-200';
+
+export function TagChips({ tags }: { tags?: string[] }) {
+  if (!tags?.length) return null;
+  return <span className="inline-flex max-w-full flex-wrap gap-1">
+    {tags.map(tag => <span key={tag} className={chip}><span className="break-all">#{tag}</span></span>)}
+  </span>;
+}
+
+export function useEntryTags(options: string[], initial: string[] = []) {
+  const [selected, setSelected] = useState(initial);
+  const [draft, setDraft] = useState('');
+  return {
+    values: addTags(selected, draft, options),
+    reset: () => { setSelected([]); setDraft(''); },
+    picker: { selected, setSelected, draft, setDraft, options },
+  };
+}
+
+export function TagPicker({ selected, setSelected, draft, setDraft, options }: ReturnType<typeof useEntryTags>['picker']) {
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const [active, setActive] = useState(false);
+  const suggestions = options.filter(name =>
+    tagKey(name).includes(tagKey(draft)) && !selected.some(tag => tagKey(tag) === tagKey(name))
+  ).slice(0, 6);
+  const add = (text: string) => {
+    setSelected(addTags(selected, text, options));
+    setDraft('');
+    input.current?.focus();
+  };
+  const change = (text: string) => {
+    const last = text.lastIndexOf(',');
+    if (last >= 0) setSelected(addTags(selected, text.slice(0, last), options));
+    setDraft(text.slice(last + 1));
+  };
+  return <div onFocus={() => setActive(true)} onBlur={event => {
+    if (!event.currentTarget.contains(event.relatedTarget)) setActive(false);
+  }}>
+    <label htmlFor={id} className="block text-xs font-bold">Tags <span className="font-normal text-zinc-500">(opcional)</span></label>
+    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 rounded-xl border bg-zinc-50 p-2 focus-within:ring-1 focus-within:ring-zinc-600">
+      {selected.map(tag => <button key={tag} type="button" aria-label={`Remover tag ${tag}`}
+        className={`${chip} min-h-7 hover:bg-teal-100`} onClick={() => setSelected(selected.filter(name => name !== tag))}>
+        <span className="break-all">#{tag}</span><X size={13} className="shrink-0"/>
+      </button>)}
+      <input id={id} ref={input} value={draft} autoComplete="off" enterKeyHint="done" placeholder="Digite ou escolha uma tag"
+        className="min-w-0 flex-1 basis-40 bg-transparent px-1 py-1 text-base font-normal outline-none sm:text-sm"
+        onChange={event => change(event.target.value)}
+        onKeyDown={event => {
+          if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            add(draft);
+          }
+        }}/>
+      <button type="button" aria-label="Adicionar tag" title="Adicionar tag" disabled={!tagKey(draft)}
+        onClick={() => add(draft)} className="ml-auto rounded-lg bg-zinc-900 p-2 text-white disabled:bg-zinc-200 disabled:text-zinc-500">
+        <Plus size={16}/>
+      </button>
+    </div>
+    {active && <p className="mt-1.5 text-xs text-zinc-500">Use o botão + ou Enter para adicionar mais de uma tag.</p>}
+    {active && suggestions.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5">
+      {suggestions.map(tag => <button type="button" key={tag} onMouseDown={event => event.preventDefault()}
+        onClick={() => add(tag)} className="max-w-full break-all rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-teal-50">
+        #{tag}
+      </button>)}
+    </div>}
+  </div>;
+}
+
+type FilterProps = { options: string[]; selected: string[]; onChange: (tags: string[]) => void };
+
+export function TagFilter({ options, selected, onChange }: FilterProps) {
+  const [search, setSearch] = useState('');
+  const names = [...options];
+  for (const tag of selected) {
+    if (tag && !names.some(name => tagKey(name) === tagKey(tag))) names.push(tag);
+  }
+  const query = tagKey(search);
+  const matches = names.filter(tag => tagKey(tag).includes(query));
+  return <Popover onOpenChange={() => setSearch('')}>
+    <PopoverTrigger asChild>
+      <button type="button" aria-label="Filtrar por tags"
+        className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium ${selected.length ? 'bg-teal-800 text-white' : 'text-zinc-600 hover:bg-white'}`}>
+        <Tag size={14}/>
+        <span className="max-w-28 truncate">
+          {selected.length === 1 ? (selected[0] ? '#' + selected[0] : 'Sem tags') : selected.length ? `Tags (${selected.length})` : 'Tags'}
+        </span>
+      </button>
+    </PopoverTrigger>
+    <PopoverContent aria-label="Filtro de tags" collisionPadding={12} className="max-h-[var(--radix-popover-content-available-height)] max-w-[90vw] overflow-y-auto rounded-2xl border-zinc-200 bg-white p-3 text-sm text-zinc-900 shadow-lg">
+      <div className="flex items-center justify-between gap-2">
+        <strong>Qualquer uma das tags</strong>
+        <button type="button" onClick={() => onChange([])} className="p-1 text-xs font-medium text-teal-800">Limpar tags</button>
+      </div>
+      {names.length > 5 && <input type="search" aria-label="Buscar tag" placeholder="Buscar tag" value={search}
+        onChange={event => setSearch(event.target.value)} className="mt-2 w-full rounded-lg border border-zinc-200 p-2"/>}
+      <div className="mt-1 max-h-56 overflow-y-auto">
+        {(query ? matches : ['', ...matches]).map(tag => {
+          const checked = selected.some(name => tagKey(name) === tagKey(tag));
+          return <label key={tag} className="flex cursor-pointer items-center gap-2 rounded-lg p-2 hover:bg-zinc-50">
+            <input type="checkbox" className="h-4 w-4 shrink-0 accent-teal-700" checked={checked}
+              onChange={() => onChange(checked ? selected.filter(name => tagKey(name) !== tagKey(tag)) : [...selected, tag])}/>
+            <span className="break-all">{tag ? '#' + tag : 'Sem tags'}</span>
+          </label>;
+        })}
+      </div>
+      {!names.length && <p className="p-2 text-xs text-zinc-500">Adicione tags ao criar ou editar um lançamento.</p>}
+      {query && !matches.length && <p className="p-2 text-xs text-zinc-500">Nenhuma tag encontrada.</p>}
+    </PopoverContent>
+  </Popover>;
+}

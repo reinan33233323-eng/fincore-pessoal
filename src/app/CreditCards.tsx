@@ -1,6 +1,7 @@
 import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { initialCardId } from '../lib/cardSelection';
+import { searchTags } from '../lib/entryTags';
 import CreditInvoiceView from './CreditInvoiceView';
 import RecurrenceScopeDialog from './RecurrenceScopeDialog';
 import { seriesTargets, type SeriesScope } from '../lib/seriesScope';
@@ -42,7 +43,7 @@ export default function CreditCards({startPurchase=false,cards,setCards,banks,en
  const unpaid=all.filter(e=>e.invoiceMonth===month&&!e.cardPayment&&e.status==='previsto');
  const total=selectedSummary.pending;
  useEffect(()=>{if(followCurrentCycle&&card){const current=invoiceDate(today,card).slice(0,7);if(month!==current){setMonth(current);setCategory('Todas');setCenter('Todos');setStatusFilter('todos');}}},[followCurrentCycle,card?.id,card?.closing_day,card?.due_day,today,month]);
- const list=invoice.filter(e=>(category==='Todas'||e.category===category)&&(center==='Todos'||e.unit===center)&&(statusFilter==='todos'||e.status===statusFilter)&&`${e.description} ${e.beneficiary} ${e.category}`.toLowerCase().includes(search.toLowerCase()));
+ const list=invoice.filter(e=>(category==='Todas'||e.category===category)&&(center==='Todos'||e.unit===center)&&(statusFilter==='todos'||e.status===statusFilter)&&(`${e.description} ${e.beneficiary} ${e.category}`.toLowerCase().includes(search.toLowerCase())||searchTags(e,search)));
  const run=async(fn:()=>Promise<void>)=>{setBusy(true);setError('');setMessage('');try{await fn();}catch(e){setError(e instanceof Error?e.message:'Não foi possível salvar.');}finally{setBusy(false);}};
  const save=(e:FormEvent)=>{e.preventDefault();void run(async()=>{
  const saved=await saveCreditCard({id:editing||crypto.randomUUID(),name:name.trim(),closing_day:Number(closing),due_day:Number(due),include_in_balance:includeInBalance});

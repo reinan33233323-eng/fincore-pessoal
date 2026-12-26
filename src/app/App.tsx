@@ -55,6 +55,8 @@ import { addDays, nextWeeklyDates, defaultBankId } from "../lib/recurrence";
 import { renamedCategoryEntries, categorySelection } from "../lib/categories";
 import { sameMonthParts, monthlyParts } from "../lib/installments";
 import CreditCards from "./CreditCards";
+import { TagPicker, useEntryTags } from "./EntryTags";
+import { searchTags, tagOptions } from "../lib/entryTags";
 import QuickEntry, { type QuickDraft } from "./QuickEntry";
 import { quickBankEntry, quickCardData } from "../lib/quickEntry";
 import { adjustmentEntry, cardPaymentEntries, invoiceDate, invoiceCycle, type BalanceAdjustment, type CardPayment, type CreditCard as PersonalCreditCard } from "../lib/credit";
@@ -130,6 +132,7 @@ type Entry = {
   installments: number;
   installment?: string;
   notes?: string;
+  tags?: string[];
   attachments?: string[];
   juros?: number;
   paidDate?: string | null;
@@ -1254,6 +1257,7 @@ function ContactsScreen({
 }
 
 export function EntryForm({
+  availableTags,
   kind: initial,
   cardMode,
   onNewCategory,
@@ -1272,6 +1276,7 @@ export function EntryForm({
   save,
   onDelete,
 }: {
+  availableTags: string[];
   /** Valores iniciais de um lançamento novo (vindos do Lançamento rápido). */
   draft?: Partial<Entry> | null;
   /** Shown only when editing: deletes this entry (and offers the whole series). */
@@ -1297,6 +1302,7 @@ export function EntryForm({
     sameMonthParts?: SameMonthPart[],
   ) => Promise<void>;
 }) {
+  const tags = useEntryTags(availableTags, editing?.tags ?? draft?.tags);
   const [kind, setKind] = useState<Kind>(editing?.kind ?? (allowIncome ? initial : "despesa")),
     [unit, setUnit] = useState<Unit>(editing?.unit ?? draft?.unit ?? allowedUnits[0]?.name ?? "Consultoria"),
     [category, setCategory] = useState(editing?.category ?? draft?.category ?? ""),
@@ -1552,6 +1558,7 @@ export function EntryForm({
             : undefined,
           pix: kind === "despesa" ? pix : "",
           notes,
+          tags: tags.values,
           amount: v,
           date,
           status: cardMode ? "previsto" : status,
@@ -1700,6 +1707,7 @@ export function EntryForm({
               className="mt-1.5 w-full rounded-xl border bg-zinc-50 p-3 text-sm font-normal"
             />
           </label>
+          <TagPicker {...tags.picker} />
           <div
             className={`grid gap-4 ${kind === "despesa" ? "sm:grid-cols-2" : "max-w-sm"}`}
           >
@@ -3739,6 +3747,7 @@ function App() {
       (x) =>
         currentUser.role === "master" || currentUser.units.includes(x.unit),
     ),
+    availableTags = tagOptions(visible),
     cashVisible = cardForecastBankEntries(visible,banks,cards),
     balanceVisible = balanceCardEntries(cashVisible,cards),
     invoiceDisplay = cardInvoices(balanceVisible,cards,true),
@@ -4009,7 +4018,8 @@ function App() {
       .filter(
         (x) =>
           !searchText ||
-          normalizeSearch(`${x.description} ${x.beneficiary || ""}`).includes(searchText),
+          normalizeSearch(`${x.description} ${x.beneficiary || ""}`).includes(searchText) ||
+          searchTags(x, searchText),
       )
       .filter((x) => filter === "Todos" || x.unit === filter || x.invoiceUnits?.includes(filter))
       .filter(
@@ -4087,6 +4097,7 @@ function App() {
   if (screen === "rapido")
     return (
       <QuickEntry
+        availableTags={availableTags}
         banks={banks}
         cards={cards}
         categories={categories}
@@ -4640,7 +4651,7 @@ function App() {
           ) : screen === "cartoes" ? (
             <CreditCards categories={categories} key={`${cardFocus?.cardId||''}:${cardFocus?.month||''}`} cards={cards} setCards={setCards} banks={banks} entries={[...entries, ...cardPaymentEntries(cardPayments, cards)]} payments={cardPayments} onRefresh={refreshPersonal} focus={cardFocus} onPlans={()=>setScreen("categorias")} onEntries={(invoiceMonth)=>{setMonth(new Date(`${invoiceMonth}-01T12:00:00`));setSearch("");setFilter("Todos");setEntryFilter("todos");setPeriodMode("mes");setCounterpartyFilter("todos");setOverdueKind("todos");setScreen("lancamentos");}}
               startPurchase={Boolean(cardDraft)}
-              renderForm={(purchase,savePurchase,close,card,onDelete,scope)=><EntryForm key={`${purchase?.id||'new'}:${scope||'one'}`} scope={scope} onCreateCategory={canCreatePlans?createEntryCategory:undefined} onDelete={onDelete} kind="despesa" cardMode={card} draft={!purchase && cardDraft?.cardId===card.id ? cardDraft.data : null} onNewCategory={(unit,kind)=>setCategoryModal({unit,kind})} onNewCenter={()=>setCenterModal(true)} categories={categories} contacts={contacts} contactsTableReady={contactsTableReady} allowedUnits={allowedUnits} banks={banks} allowIncome={false} editing={purchase} close={()=>{setCardDraft(null);close();}} save={async(...args)=>{await savePurchase(...args);setCardDraft(null);}} />}
+              renderForm={(purchase,savePurchase,close,card,onDelete,scope)=><EntryForm availableTags={availableTags} key={`${purchase?.id||'new'}:${scope||'one'}`} scope={scope} onCreateCategory={canCreatePlans?createEntryCategory:undefined} onDelete={onDelete} kind="despesa" cardMode={card} draft={!purchase && cardDraft?.cardId===card.id ? cardDraft.data : null} onNewCategory={(unit,kind)=>setCategoryModal({unit,kind})} onNewCenter={()=>setCenterModal(true)} categories={categories} contacts={contacts} contactsTableReady={contactsTableReady} allowedUnits={allowedUnits} banks={banks} allowIncome={false} editing={purchase} close={()=>{setCardDraft(null);close();}} save={async(...args)=>{await savePurchase(...args);setCardDraft(null);}} />}
             />
           ) : screen === "contatos" ? (
             <ContactsScreen
@@ -4803,7 +4814,7 @@ function App() {
               <p className="fc-sub px-1">Valores de {labelMonth(month)}.</p>
             </div>
           ) : (
-            <Transactions entries={list} categories={categories} banks={banks} month={month} move={move} isMaster={isMaster}
+            <Transactions entries={list} availableTags={tagOptions(visible.filter(x => !x.creditCardId))} categories={categories} banks={banks} month={month} move={move} isMaster={isMaster}
               actual={monthCashForecast.actual} projected={monthCashClosing} bankForecast={monthBankForecast}
               openNew={open} search={search} setSearch={setSearch} entryFilter={entryFilter} setEntryFilter={setEntryFilter}
               unit={filter} setUnit={setFilter} units={allowedUnits} contact={counterpartyFilter} setContact={setCounterpartyFilter} contacts={counterparties}
@@ -4861,6 +4872,7 @@ function App() {
       )}
       {modal && (
         <EntryForm
+          availableTags={availableTags}
           kind={modal}
           onCreateCategory={canCreatePlans?createEntryCategory:undefined}
           categories={categories}

@@ -73,6 +73,7 @@ function entryRow(entry: any) {
     installments: entry.installments || 1,
     installment: entry.installment || null,
     notes: entry.notes || "",
+    ...(entry.tags !== undefined ? { tags: entry.tags } : {}),
     // Only sent when present, so entry saving keeps working on a database
     // whose attachments migration has not been applied yet.
     ...(entry.attachments !== undefined ? { attachments: entry.attachments } : {}),

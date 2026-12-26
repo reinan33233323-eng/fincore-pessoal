@@ -7,6 +7,7 @@ export type QuickInput = {
  amount: number;
  category: string;
  description: string;
+ tags?: string[];
  date: string;
  unit: string;
  /** Bank only: already paid on `date`. */
@@ -26,6 +27,7 @@ const common = (input: QuickInput) => ({
  counterpartyId: null,
  pix: '',
  notes: '',
+ tags: input.tags ?? [],
  attachments: [] as string[],
  amount: input.amount,
  date: input.date,

@@ -1,5 +1,6 @@
 import { FormEvent, useMemo, useState } from 'react';
 import { ArrowLeft, Check, CreditCard as CardIcon, SlidersHorizontal } from 'lucide-react';
+import { TagPicker, useEntryTags } from './EntryTags';
 import CategoryPicker from './CategoryPicker';
 import BankLogo from './BankLogo';
 import { CurrencyInput, fmt, parseMoney } from './shared';
@@ -18,7 +19,8 @@ const monthName = (date: string) => new Date(`${date.slice(0, 7)}-01T12:00:00`).
 /** `amount` is undefined when the value field was left empty. */
 export type QuickDraft = { source: QuickSource; input: QuickInput; amount: number | undefined };
 
-export default function QuickEntry({ banks, cards, categories, units, createBankEntries, onCardSaved, onMoreDetails, onOpenApp }: {
+export default function QuickEntry({ availableTags, banks, cards, categories, units, createBankEntries, onCardSaved, onMoreDetails, onOpenApp }: {
+ availableTags: string[];
  banks: Bank[];
  cards: CreditCard[];
  categories: { id: string; name: string; kind?: string; unit?: string }[];
@@ -29,6 +31,7 @@ export default function QuickEntry({ banks, cards, categories, units, createBank
  onMoreDetails: (draft: QuickDraft) => void;
  onOpenApp: () => void;
 }) {
+ const tags = useEntryTags(availableTags);
  const today = localDateKey(new Date());
  const [source, setSource] = useState<QuickSource | null>(() => pickSource(read(SOURCE_KEY), banks, cards));
  const [unit, setUnit] = useState(() => { const saved = read(UNIT_KEY); return units.some(u => u.name === saved) ? saved! : units[0]?.name ?? ''; });
@@ -43,7 +46,7 @@ export default function QuickEntry({ banks, cards, categories, units, createBank
  const card = current?.type === 'card' ? cards.find(c => c.id === current.id) : undefined;
  const available = useMemo(() => categories.filter(c => c.kind === 'despesa' && c.unit === unit), [categories, unit]);
  const value = parseMoney(amount);
- const input: QuickInput = { amount: Number.isFinite(value) ? value : 0, category, description, date, unit, paid, installments: card ? installments : 1 };
+ const input: QuickInput = { amount: Number.isFinite(value) ? value : 0, category, description, tags: tags.values, date, unit, paid, installments: card ? installments : 1 };
  const due = card && /^\d{4}-\d{2}-\d{2}$/.test(date) ? invoiceDate(date, card, 0) : '';
  const ready = Boolean(current && amount !== '' && Number.isFinite(value) && category && unit && date);
 
@@ -63,7 +66,7 @@ export default function QuickEntry({ banks, cards, categories, units, createBank
    write(SOURCE_KEY, `${current.type}:${current.id}`);
    write(UNIT_KEY, unit);
    setDone(`Lançado: ${fmt(input.amount)} em ${category}${card && installments > 1 ? ` (${installments}x)` : ''}.`);
-   setAmount(''); setDescription(''); setInstallments(1);
+   setAmount(''); setDescription(''); tags.reset(); setInstallments(1);
   } catch (e) {
    setError(e instanceof Error ? e.message : 'Não foi possível lançar.');
   } finally {
@@ -121,6 +124,7 @@ export default function QuickEntry({ banks, cards, categories, units, createBank
       Descrição <span className="font-normal text-zinc-500">(opcional)</span>
       <input value={description} onChange={e => setDescription(e.target.value)} placeholder={category || 'Ex.: almoço'} className={field} />
      </label>
+     <TagPicker {...tags.picker} />
 
      <div className="grid grid-cols-2 gap-3">
       <label className="block text-xs font-bold">

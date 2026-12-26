@@ -16,7 +16,7 @@ export function changedSeriesFields<T extends object>(
     const before = original[key];
     const after = edited[key];
     if (
-      key === "attachments" &&
+      (key === "attachments" || key === "tags") &&
       !(before as unknown[] | undefined)?.length &&
       !(after as unknown[] | undefined)?.length
     ) continue;
