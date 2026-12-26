@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addTags, matchesTags, searchTags, tagOptions } from '../src/lib/entryTags.ts';
+import { FIXED_TAGS, addTags, matchesTags, tagColor, searchTags, tagOptions } from '../src/lib/entryTags.ts';
 import { quickBankEntry, quickCardData, newCardPurchaseRows } from '../src/lib/quickEntry.ts';
 import { entryEdits } from '../src/lib/entryEdit.ts';
 import { cardInvoices } from '../src/lib/cardLedger.ts';
@@ -53,4 +53,15 @@ test('quick entry and all card installments retain tags, a whole invoice does no
   assert.ok(rows.every(row => matchesTags(row, ['ferias'])));
   assert.deepEqual(cardInvoices(rows, [card]).map(invoice => invoice.tags), [[], [], []]);
   assert.equal(rows.reduce((sum, e) => sum + Math.round(e.amount * 100), 0), 10000);
+});
+
+test('fixed owner tags are always offered and never match each other', () => {
+  assert.deepEqual(tagOptions([{ tags: FIXED_TAGS }]), ['Gisele', 'Reinan', 'Reinan e Gisele']);
+  assert.deepEqual(tagOptions([{ tags: FIXED_TAGS }, { tags: ['reinan'] }]), FIXED_TAGS);
+  assert.equal(new Set(FIXED_TAGS.map(tag => tagColor(tag).background)).size, 3);
+  assert.deepEqual(tagColor(' REINAN '), tagColor('Reinan'));
+  assert.deepEqual(tagColor('Viagem'), tagColor('viagem'));
+  const entry = { tags: ['Reinan e Gisele'] };
+  assert.ok(matchesTags(entry, ['Reinan e Gisele']));
+  assert.ok(!matchesTags(entry, ['Reinan']) && !matchesTags(entry, ['Gisele']));
 });

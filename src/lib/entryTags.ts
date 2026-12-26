@@ -1,11 +1,29 @@
 type Tagged = { tags?: string[] };
 
+/** Who the expense or debt belongs to. Always offered, even before the first use. */
+export const FIXED_TAGS = ['Gisele', 'Reinan', 'Reinan e Gisele'];
+
 function cleanTag(text: string) {
   return text.trim().replace(/^#+\s*/, '').replace(/\s+/g, ' ');
 }
 
 export function tagKey(text: string) {
   return cleanTag(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR');
+}
+
+const FIXED_COLORS: Record<string, { background: string; text: string }> = {
+  'reinan': { background: '#2563eb', text: '#ffffff' },
+  'gisele': { background: '#db2777', text: '#ffffff' },
+  'reinan e gisele': { background: '#fbbf24', text: '#422006' },
+};
+const OTHER_COLORS = ['#7c3aed', '#c2410c', '#0f766e', '#b91c1c', '#4d7c0f', '#0e7490', '#854d0e', '#475569'];
+
+/** Fixed color for the owners. Other tags always get the same color from their name. */
+export function tagColor(tag: string) {
+  const key = tagKey(tag);
+  let hash = 0;
+  for (const char of key) hash = (hash * 31 + char.codePointAt(0)!) >>> 0;
+  return FIXED_COLORS[key] ?? { background: OTHER_COLORS[hash % OTHER_COLORS.length], text: '#ffffff' };
 }
 
 /** Keep the spelling of the first occurrence, including accents. */

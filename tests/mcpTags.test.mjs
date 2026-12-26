@@ -118,8 +118,22 @@ test('MCP tag-only bank edits replace or clear, preserving optimistic checks and
   assert.deepEqual(writes[1].data.patches, [a, b].map(({ id, tags }) => ({ id, changes: { tags: [] }, expected: { tags } })));
   await call('fincore_editar', { id: a.id, descricao: 'Alterada' });
   assert.deepEqual(writes[2].data.patches[0].changes, { description: 'Alterada' });
-  for (const tags of [null, 'texto', [9]]) await assert.rejects(call('fincore_editar', { id: a.id, tags }), /lista de textos/);
+  for (const tags of [null, [9], '[9]', '["A"', 9]) await assert.rejects(call('fincore_editar', { id: a.id, tags }), /lista de textos/);
   assert.equal(writes.length, 3);
+});
+
+test('MCP accepts tags sent as JSON text or separated by commas', async t => {
+  const a = item({ tags: ['A'] });
+  const { call, writes } = fixture(t, [a]);
+  for (const [tags, expected] of [
+    ['["japonês","cerveja"]', ['japonês', 'cerveja']], [' ["Bar, noite"] ', ['Bar, noite']],
+    ['japonês, cerveja, Japones', ['japonês', 'cerveja']], ['teste', ['teste']], ['[]', []], ['  ', []],
+  ]) {
+    await call('fincore_editar', { id: a.id, tags });
+    assert.deepEqual(writes.at(-1).data.patches[0].changes, { tags: expected });
+  }
+  await call('fincore_lancar', { tipo: 'despesa', valor: 10, centro: unit, categoria: 'Casa', data: base.date, banco: bank.name, tags: '["teste"]' });
+  assert.deepEqual(writes.at(-1).data[0].tags, ['teste']);
 });
 
 test('MCP edits only the tags column on paid purchases and mixed-status series', async t => {

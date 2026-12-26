@@ -56,7 +56,7 @@ import { renamedCategoryEntries, categorySelection } from "../lib/categories";
 import { sameMonthParts, monthlyParts } from "../lib/installments";
 import CreditCards from "./CreditCards";
 import { TagPicker, useEntryTags } from "./EntryTags";
-import { searchTags, tagOptions } from "../lib/entryTags";
+import { FIXED_TAGS, searchTags, tagOptions } from "../lib/entryTags";
 import QuickEntry, { type QuickDraft } from "./QuickEntry";
 import { quickBankEntry, quickCardData } from "../lib/quickEntry";
 import { adjustmentEntry, cardPaymentEntries, invoiceDate, invoiceCycle, type BalanceAdjustment, type CardPayment, type CreditCard as PersonalCreditCard } from "../lib/credit";
@@ -3747,7 +3747,7 @@ function App() {
       (x) =>
         currentUser.role === "master" || currentUser.units.includes(x.unit),
     ),
-    availableTags = tagOptions(visible),
+    availableTags = tagOptions([{ tags: FIXED_TAGS }, ...visible]),
     cashVisible = cardForecastBankEntries(visible,banks,cards),
     balanceVisible = balanceCardEntries(cashVisible,cards),
     invoiceDisplay = cardInvoices(balanceVisible,cards,true),
@@ -4814,7 +4814,7 @@ function App() {
               <p className="fc-sub px-1">Valores de {labelMonth(month)}.</p>
             </div>
           ) : (
-            <Transactions entries={list} availableTags={tagOptions(visible.filter(x => !x.creditCardId))} categories={categories} banks={banks} month={month} move={move} isMaster={isMaster}
+            <Transactions entries={list} availableTags={tagOptions([{ tags: FIXED_TAGS }, ...visible.filter(x => !x.creditCardId)])} categories={categories} banks={banks} month={month} move={move} isMaster={isMaster}
               actual={monthCashForecast.actual} projected={monthCashClosing} bankForecast={monthBankForecast}
               openNew={open} search={search} setSearch={setSearch} entryFilter={entryFilter} setEntryFilter={setEntryFilter}
               unit={filter} setUnit={setFilter} units={allowedUnits} contact={counterpartyFilter} setContact={setCounterpartyFilter} contacts={counterparties}
