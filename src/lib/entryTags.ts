@@ -1,3 +1,6 @@
+import { entryValue } from './finance.ts';
+import type { FinancialEntry } from './finance.ts';
+
 type Tagged = { tags?: string[] };
 
 /** Who the expense or debt belongs to. Always offered, even before the first use. */
@@ -62,4 +65,18 @@ export function matchesTags(entry: Tagged, selected: string[]) {
 export function searchTags(entry: Tagged, query: string) {
   const key = tagKey(query);
   return entry.tags?.some(tag => tagKey(tag).includes(key)) ?? false;
+}
+
+export type TagTotal = { count: number; expense: number; paid: number; open: number; income: number };
+
+/** Values of the listed entries. An entry with more than one tag counts only once here. */
+export function tagTotal(entries: FinancialEntry[]): TagTotal {
+  let paid = 0, open = 0, income = 0;
+  for (const entry of entries) {
+    const cents = Math.round(entryValue(entry) * 100);
+    if (entry.kind === 'receita') income += cents;
+    else if (entry.status === 'realizado') paid += cents;
+    else open += cents;
+  }
+  return { count: entries.length, expense: (paid + open) / 100, paid: paid / 100, open: open / 100, income: income / 100 };
 }
