@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { ArrowDownLeft, ArrowUpRight, ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
 import BankLogo from './BankLogo';
+import MonthPicker from './MonthPicker';
 import { balanceCardEntries } from '../lib/cardBalance';
 import { buildCashFlow, cashMovementRows } from '../lib/cashFlow';
 import { localDateKey, localMonthKey, summarizeBank, type BankReference } from '../lib/finance';
@@ -59,7 +60,7 @@ export default function CashFlow({entries,references,banks,cards,centers,onRefre
    <div className="flex flex-wrap items-end gap-2">
     <label className="fc-label">Conta do fluxo<select aria-label="Conta do fluxo de caixa" value={account} onChange={e=>setAccount(e.target.value)} className={field}>{accountOptions}</select></label>
     <label className="fc-label">Centro de custo<select aria-label="Centro de custo do fluxo de caixa" value={unit} onChange={e=>setUnit(e.target.value)} className={field}>{unitOptions}</select></label>
-    <label className="fc-label">Mês inicial<input aria-label="Mês inicial" type="month" value={start} className={field} onChange={e=>{if(e.target.value){setStart(e.target.value);setSelected(e.target.value);}}}/></label>
+    <div className="fc-label">Mês inicial<MonthPicker label="Mês inicial" value={start} onChange={month=>{setStart(month);setSelected(month);}}/></div>
     <label className="fc-label">Período<select className={field} value={count} onChange={e=>setCount(Number(e.target.value))}>{[3,6,12,24].map(n=><option key={n} value={n}>{n} meses</option>)}</select></label>
     <button type="button" disabled={busy} onClick={()=>void refresh()} className="group flex items-center gap-2 rounded-full bg-white px-4 py-2.5 text-xs font-medium shadow-sm hover:shadow-md disabled:opacity-60"><RefreshCw size={14} className={busy?'animate-spin':'transition-transform duration-500 group-hover:rotate-180'}/>{busy?'Atualizando…':'Atualizar dados'}</button>
    </div>
