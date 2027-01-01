@@ -8,6 +8,7 @@ import { ArrowDownUp, CalendarDays, CheckCircle2, ChevronDown, ChevronLeft, Chev
 import { entryValue } from '../lib/finance';
 import { saveCardPurchaseCheck } from '../lib/bridge';
 import { Money, fmt } from './shared';
+import { CheckButton, CheckProgress, checkedRow, useChecks } from './checks';
 import BankLogo, { bankBrand } from './BankLogo';
 
 type Props = {
@@ -30,28 +31,19 @@ const field='rounded-full border-0 bg-transparent px-3 py-1.5 text-sm text-zinc-
 // Conferências antigas ficavam só neste navegador; são enviadas ao banco uma vez.
 const legacyCheckedKey='fincore-pessoal.checked-card-purchases.v1';
 export default function CreditInvoiceView(p:Props){
- // Valor salvo no banco (entry.cardChecked), com ajuste imediato enquanto salva.
- const [pendingChecks,setPendingChecks]=useState<Record<string,boolean>>({});
- const [checkError,setCheckError]=useState('');
- const isChecked=(entry:any)=>pendingChecks[entry.id]??entry.cardChecked===true;
- // Quando o banco já confirma o valor (ou outro aparelho mudou), vale o banco.
- useEffect(()=>{setPendingChecks(old=>{const ids=Object.keys(old);if(!ids.length)return old;const byId=new Map(p.invoice.map((e:any)=>[e.id,e]));const next={...old};let changed=false;for(const id of ids){const entry=byId.get(id);if(entry&&(entry.cardChecked===true)===old[id]){delete next[id];changed=true;}}return changed?next:old;});},[p.invoice]);
- const checkPurchase=async(id:string,checked:boolean)=>{
-  setPendingChecks(old=>({...old,[id]:checked}));setCheckError('');
-  try{const saved=await saveCardPurchaseCheck([id],checked);if(!saved.length)throw new Error('Esta compra ainda não foi salva. Atualize a página e tente de novo.');}
-  catch(error){setPendingChecks(old=>{const next={...old};delete next[id];return next;});setCheckError(error instanceof Error?error.message:'Não foi possível salvar a conferência.');}
- };
+ const {isChecked,check:checkPurchase,error:checkError}=useChecks(p.invoice);
+ const [missing,setMissing]=useState(false);
  useEffect(()=>{
   let legacy:string[]=[];
   try{const saved=JSON.parse(localStorage.getItem(legacyCheckedKey)||'[]');legacy=Array.isArray(saved)?saved.filter((id:unknown)=>typeof id==='string'):[];}catch{return;}
   if(!legacy.length){try{localStorage.removeItem(legacyCheckedKey);}catch{/* sem armazenamento */}return;}
-  void saveCardPurchaseCheck(legacy,true).then(()=>{try{localStorage.removeItem(legacyCheckedKey);}catch{/* sem armazenamento */}setPendingChecks(old=>({...Object.fromEntries(legacy.map(id=>[id,true])),...old}));}).catch(()=>{/* tenta de novo na próxima abertura */});
+  void saveCardPurchaseCheck(legacy,true).then(()=>{try{localStorage.removeItem(legacyCheckedKey);}catch{/* sem armazenamento */}}).catch(()=>{/* tenta de novo na próxima abertura */});
  },[]);
  const [selectedTags,setSelectedTags]=useState<string[]>([]);
  const [expanded,setExpanded]=useState(''),[selecting,setSelecting]=useState(false),[selected,setSelected]=useState<string[]>([]),[showCategories,setShowCategories]=useState(false),[showSearch,setShowSearch]=useState(false),[ascending,setAscending]=useState(false),[more,setMore]=useState(false);
  useEffect(()=>{setExpanded('');setSelected([]);setSelecting(false);setShowCategories(false);setMore(false);},[p.cardId,p.month]);
  if(p.mobile)return <MobileInvoice p={p} shell={p.mobile} isChecked={isChecked} check={checkPurchase} checkError={checkError}/>;
- const sorted=p.rows.filter(entry=>matchesTags(entry,selectedTags)).sort((a,b)=>{const order=(a.cardPurchaseDate||a.date).localeCompare(b.cardPurchaseDate||b.date);return ascending?order:-order;});
+ const sorted=p.rows.filter(entry=>matchesTags(entry,selectedTags)&&(!missing||!isChecked(entry))).sort((a,b)=>{const order=(a.cardPurchaseDate||a.date).localeCompare(b.cardPurchaseDate||b.date);return ascending?order:-order;});
  const categories=[...new Set(p.invoice.map(e=>e.category))].sort() as string[];
  const centers=[...new Set(p.invoice.map(e=>e.unit))].sort() as string[];
  const chosen=sorted.filter(e=>selected.includes(e.id));
@@ -106,19 +98,19 @@ export default function CreditInvoiceView(p:Props){
     <TagTotals entries={sorted} selected={selectedTags} period={`Fatura de ${monthLabel}`}/>
     {(showSearch||p.search)&&<input autoFocus aria-label="Buscar compra, assinatura, fornecedor ou tag" placeholder="Buscar compra, assinatura, fornecedor ou tag" value={p.search} onChange={e=>p.setSearch(e.target.value)} className="fc-menu mt-3 w-full rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm"/>}
     {selecting&&<div className="fc-menu mt-4 flex justify-between rounded-xl bg-[#191918] px-4 py-3 text-xs text-white"><span>{chosen.length} selecionado(s)</span><b>{fmt(chosenTotal)}</b></div>}
-    <p className="mt-4 text-[11px] text-zinc-500">Conferência pessoal: {p.invoice.filter(isChecked).length} de {p.invoice.length} compras conferidas · não altera pagamentos.</p>
+    <CheckProgress className="mt-4" done={p.invoice.filter(isChecked).length} total={p.invoice.length} only={missing} setOnly={setMissing}/>
     {checkError&&<p role="alert" className="mt-2 text-xs text-red-600">{checkError}</p>}
    </div>
    <div className="px-3 pb-4 sm:px-4" aria-label="Compras desta fatura">
     {!sorted.length&&<div className="flex flex-col items-center py-14 text-center"><span className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-zinc-100 text-zinc-400"><CreditCard size={22}/></span><p className="text-sm font-medium">Nenhuma compra nesta fatura</p><p className="mt-1 text-xs text-zinc-500">Ajuste os filtros ou registre uma compra no cartão.</p></div>}
-    <div className="fc-rows">{sorted.map(entry=>{const cat=p.categories.find(c=>c.name===entry.category&&c.unit===entry.unit&&c.kind===entry.kind);const isExpanded=expanded===entry.id;const open=entry.status==='previsto';return <div key={entry.id} className={`rounded-2xl transition-colors ${isExpanded?'bg-zinc-50 ring-1 ring-zinc-100':''}`}>
-     <div className="group relative flex min-h-[60px] items-center gap-3 rounded-2xl pl-3 pr-2 hover:bg-zinc-50">
+    <div className="fc-rows space-y-1">{sorted.map(entry=>{const cat=p.categories.find(c=>c.name===entry.category&&c.unit===entry.unit&&c.kind===entry.kind);const isExpanded=expanded===entry.id;const open=entry.status==='previsto';return <div key={entry.id} className={`rounded-2xl transition-colors ${isExpanded?'bg-zinc-50 ring-1 ring-zinc-100':''}`}>
+     <div className={`group relative flex min-h-[60px] items-center gap-3 rounded-2xl pl-3 pr-2 ${isChecked(entry)?checkedRow:'hover:bg-zinc-50'}`}>
       <TagStripe tags={entry.tags}/>
       {selecting&&<input type="checkbox" aria-label={`Selecionar ${entry.description}`} checked={selected.includes(entry.id)} onChange={e=>setSelected(old=>e.target.checked?[...old,entry.id]:old.filter(id=>id!==entry.id))} className="h-4 w-4"/>}
       <span className="transition-transform duration-300 group-hover:scale-105">{catIcon(cat,'h-10 w-10 text-base')}</span>
       <button title={open?'Clique para editar esta compra':'Ver detalhes'} onClick={()=>open?p.edit(entry):setExpanded(isExpanded?'':entry.id)} className="flex min-w-0 flex-1 flex-col gap-1 py-3 text-left"><span className="flex min-w-0 flex-wrap items-center gap-2 text-[13.5px] font-medium"><span className="truncate">{entry.description}</span><EntryMarkers entry={entry}/><TagChips tags={entry.tags}/>{!!entry.attachments?.length&&<Paperclip size={12} className="shrink-0 text-zinc-400"/>}</span><span className="truncate text-[11.5px] text-zinc-500" title={entry.cardPurchaseDate?dateLabel(entry.cardPurchaseDate):'Data da compra não informada'}>{shortDate(entry.cardPurchaseDate)} · {entry.category}{entry.beneficiary?` · ${entry.beneficiary}`:''}</span></button>
       <span className="flex flex-col items-end"><span className="text-[13.5px] font-semibold tabular-nums">−{money(entryValue(entry))}</span><span className={`text-[10.5px] ${open?'text-zinc-400':'text-emerald-600'}`}>{open?'Em aberto':'Paga'}</span></span>
-      <label title="Conferência pessoal, sem alterar o pagamento" className={`flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full p-2 text-[11px] ${isChecked(entry)?'bg-emerald-50 text-emerald-700':'text-zinc-400 hover:bg-zinc-100'}`}><input type="checkbox" aria-label={`Conferido: ${entry.description}`} checked={isChecked(entry)} onChange={e=>void checkPurchase(entry.id,e.target.checked)} className="h-4 w-4 cursor-pointer accent-emerald-600"/><span className="hidden sm:inline">{isChecked(entry)?'Conferido':'Conferir'}</span></label>
+      <CheckButton label name={entry.description} done={isChecked(entry)} onChange={value=>void checkPurchase(entry.id,value)}/>
       {open&&<><button disabled={p.busy} aria-label={`Editar ${entry.description}`} title="Editar" onClick={()=>p.edit(entry)} className="hidden rounded-full p-2 text-zinc-400 hover:bg-white hover:text-[#191918] hover:shadow-sm sm:block sm:opacity-0 sm:group-hover:opacity-100"><Pencil size={15}/></button><button disabled={p.busy} aria-label={`Excluir ${entry.description}`} title={entry.seriesId?'Excluir (esta compra ou a série inteira)':'Excluir esta compra'} onClick={()=>p.remove(entry)} className="rounded-full p-2 text-zinc-400 hover:bg-red-50 hover:text-red-600"><Trash2 size={15}/></button></>}
       <button aria-label={`Ações de ${entry.description}`} aria-expanded={isExpanded} onClick={()=>setExpanded(isExpanded?'':entry.id)} className="rounded-full p-2 text-zinc-400 hover:bg-white hover:text-[#191918]"><ChevronDown size={15} className={`transition-transform duration-300 ${isExpanded?'rotate-180':''}`}/></button>
      </div>
