@@ -4,6 +4,8 @@ import { ArrowDownUp, Check, Paperclip, Pencil, RotateCcw, Search, SlidersHorizo
 import BankLogo from '../BankLogo';
 import { FIXED_TAGS, matchesTags, tagTotal } from '../../lib/entryTags';
 import { cashDate, entryValue } from '../../lib/finance';
+import { canCheck } from '../../lib/checks';
+import { CheckButton, CheckProgress, checkedRow, useChecks } from '../checks';
 import { signedAttachmentUrl } from '../../lib/bridge';
 import { CatIcon, Dots, MonthPill, Rolling, Sheet, SwipeRow, TagBar, dayName, haptic, useValues } from './ui';
 import { Stage, TopBar, type Shell } from './shell';
@@ -14,9 +16,11 @@ const special = (entry: any) => entry.creditCardId || entry.balanceAdjustment ||
 export default function MobileEntries({ p, shell, today }: { p: any; shell: Shell; today: string }) {
   const { money, short } = useValues();
   const [tags, setTags] = useState<string[]>([]), [bank, setBank] = useState('all'), [category, setCategory] = useState('all'), [up, setUp] = useState(false);
-  const [searching, setSearching] = useState(!!p.search), [filters, setFilters] = useState(false), [detail, setDetail] = useState<any>(null), [error, setError] = useState('');
+  const [searching, setSearching] = useState(!!p.search), [filters, setFilters] = useState(false), [detail, setDetail] = useState<any>(null), [error, setError] = useState(''), [missing, setMissing] = useState(false);
+  const { isChecked, check, error: checkError } = useChecks(p.entries);
   const base = useMemo(() => p.entries.filter((e: any) => (bank === 'all' || (bank === 'unassigned' ? !e.bankId : e.bankId === bank)) && (category === 'all' || e.category === category)), [p.entries, bank, category]);
-  const list = useMemo(() => base.filter((e: any) => matchesTags(e, tags)).sort((a: any, b: any) => (up ? 1 : -1) * cashDate(a).localeCompare(cashDate(b))), [base, tags, up]);
+  const list = useMemo(() => base.filter((e: any) => matchesTags(e, tags) && (!missing || (canCheck(e) && !isChecked(e)))).sort((a: any, b: any) => (up ? 1 : -1) * cashDate(a).localeCompare(cashDate(b))), [base, tags, up, missing, isChecked]);
+  const checkable = base.filter((e: any) => canCheck(e) && matchesTags(e, tags));
   const total = tagTotal(list);
   const chips = useMemo(() => [...FIXED_TAGS.filter(tag => tag !== 'Reinan e Gisele').reverse(), 'Reinan e Gisele', ''].map(tag => ({ tag, value: tagTotal(base.filter((e: any) => matchesTags(e, [tag]))).expense })), [base]);
   const groups = useMemo(() => { const map = new Map<string, any[]>(); for (const entry of list) map.set(cashDate(entry), [...(map.get(cashDate(entry)) || []), entry]); return [...map]; }, [list]);
@@ -26,7 +30,7 @@ export default function MobileEntries({ p, shell, today }: { p: any; shell: Shel
   const settle = (entry: any) => { setDetail(null); void act(() => p.settle(entry)); };
   const edit = (entry: any) => { setDetail(null); p.edit(entry); };
   const extra = Number(bank !== 'all') + Number(category !== 'all') + Number(p.unit !== 'Todos') + Number(p.contact !== 'todos') + Number(p.periodMode !== 'mes');
-  const clear = () => { setTags([]); setBank('all'); setCategory('all'); p.setSearch(''); p.setEntryFilter('todos'); p.setUnit('Todos'); p.setContact('todos'); p.setPeriodMode('mes'); p.setOverdueKind('todos'); setSearching(false); };
+  const clear = () => { setMissing(false); setTags([]); setBank('all'); setCategory('all'); p.setSearch(''); p.setEntryFilter('todos'); p.setUnit('Todos'); p.setContact('todos'); p.setPeriodMode('mes'); p.setOverdueKind('todos'); setSearching(false); };
   const kinds = [['todos', 'Tudo'], ['pagar', 'A pagar'], ['pagas', 'Pagas'], ...(p.isMaster ? [['receber', 'A receber'], ['recebidas', 'Recebidas']] : []), ['atrasadas', 'Atrasadas']];
   const onlyIncome = ['receber', 'recebidas'].includes(p.entryFilter);
   const settleText = (entry: any) => entry.creditCardId ? 'Ver fatura' : entry.balanceAdjustment ? 'Editar ajuste' : entry.status === 'realizado' ? 'Editar baixa' : entry.kind === 'receita' ? 'Receber' : 'Dar baixa';
@@ -48,17 +52,18 @@ export default function MobileEntries({ p, shell, today }: { p: any; shell: Shel
       <AnimatePresence initial={false}>{searching && <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.22 }} className="overflow-hidden px-4"><input autoFocus type="search" aria-label="Buscar lançamento por nome ou tag" placeholder="Nome ou tag, em todos os meses" value={p.search} onChange={event => p.setSearch(event.target.value)} className="mb-3 h-12 w-full rounded-2xl border border-zinc-200 bg-white px-4 text-base"/></motion.div>}</AnimatePresence>
       <TagBar items={chips} selected={tags} onChange={setTags}/>
     </div>
-    {error && <p role="alert" className="mx-4 mb-3 rounded-2xl bg-red-50 p-3.5 text-sm text-red-700">{error}</p>}
+    {(error || checkError) && <p role="alert" className="mx-4 mb-3 rounded-2xl bg-red-50 p-3.5 text-sm text-red-700">{error || checkError}</p>}
     <div className="px-4">
+      <CheckProgress className="mb-4" done={checkable.filter(isChecked).length} total={checkable.length} only={missing} setOnly={value => { haptic(); setMissing(value); }}/>
       {!groups.length && <div className="rounded-3xl bg-white p-8 text-center"><b className="block font-semibold">Nada por aqui</b><p className="mt-1 text-zinc-500">Nenhum lançamento com esses filtros.</p><button type="button" onClick={clear} className="mt-4 h-11 rounded-full bg-[#121214] px-5 text-sm font-semibold text-white">Limpar filtros</button></div>}
       {groups.map(([date, rows]) => { const out = tagTotal(rows).expense; return <section key={date} className="mb-5"><div className="mb-2 flex items-baseline justify-between px-2 text-sm"><b className="font-semibold">{dayName(date, today)}{date.slice(0, 4) !== today.slice(0, 4) || p.search ? `, ${date.slice(0, 4)}` : ''}</b>{out > 0 && <span className="text-zinc-500">−{money(out)}</span>}</div>
-        <div className="overflow-hidden rounded-3xl bg-white p-1">{rows.map((entry: any) => <SwipeRow key={entry.id} label={`${entry.description}, ${money(entryValue(entry))}`} onTap={() => setDetail(entry)}
+        <div className="overflow-hidden rounded-3xl bg-white p-1">{rows.map((entry: any) => <SwipeRow key={entry.id} label={`${entry.description}, ${money(entryValue(entry))}`} onTap={() => setDetail(entry)} tint={canCheck(entry) && isChecked(entry) ? checkedRow : ''} side={canCheck(entry) ? <CheckButton name={entry.description} done={isChecked(entry)} onChange={value => { haptic(12); void check(entry.id, value); }}/> : undefined}
           main={{ label: settleText(entry), Icon: entry.status === 'realizado' ? RotateCcw : Check, run: () => settle(entry), tone: entry.status === 'realizado' ? 'bg-zinc-500' : 'bg-emerald-500' }}
           more={entry.creditCardId ? [] : [{ label: 'Editar', Icon: Pencil, run: () => edit(entry), tone: 'bg-zinc-700' }, { label: 'Excluir', Icon: Trash2, run: () => remove(entry), tone: 'bg-red-500' }]}>
           <span className="flex items-center gap-3 p-2.5"><CatIcon entry={entry} categories={p.categories}/><span className="min-w-0 flex-1"><b className="block truncate text-[15px] font-medium">{entry.description}</b><span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[13px] text-zinc-500">{entry.installment && <span className="shrink-0">{entry.installment}</span>}<Dots tags={entry.tags}/>{!entry.tags?.length && <span className="truncate">{entry.creditCardId ? 'Fatura do cartão' : entry.category || 'Sem categoria'}</span>}</span></span>
           <span className="shrink-0 text-right"><b className={`block text-[15px] font-semibold ${entry.kind === 'receita' ? 'text-emerald-600' : ''}`}>{entry.kind === 'receita' ? '+' : '−'}{money(entryValue(entry)).replace('R$', '').trim()}</b><span className={`text-xs ${entry.status === 'realizado' ? 'text-emerald-600' : entry.date < today ? 'text-red-600' : 'text-zinc-500'}`}>{entry.status === 'realizado' ? entry.kind === 'receita' ? 'Recebido' : 'Pago' : entry.date < today ? 'Vencido' : 'Em aberto'}</span></span></span>
         </SwipeRow>)}</div></section>; })}
-      {groups.length > 0 && <p className="px-2 pb-2 text-center text-[13px] text-zinc-500">Arraste para a direita para dar baixa. Para a esquerda, edite ou exclua.</p>}
+      {groups.length > 0 && <p className="px-2 pb-2 text-center text-[13px] text-zinc-500">Toque no círculo para conferir. Arraste para a direita para dar baixa e para a esquerda para editar ou excluir.</p>}
     </div>
     <Sheet open={!!detail} onClose={() => setDetail(null)} title={detail?.description || ''} subtitle={detail && <span className="flex flex-wrap items-center gap-2"><Dots tags={detail.tags}/>{detail.category}</span>}>
       {detail && <>
@@ -66,7 +71,8 @@ export default function MobileEntries({ p, shell, today }: { p: any; shell: Shel
         <dl className="mt-5 divide-y divide-zinc-100 rounded-2xl bg-zinc-50 px-4 text-[15px]">{([['Vencimento', detail.date.split('-').reverse().join('/')], [detail.kind === 'receita' ? 'Recebido em' : 'Pago em', detail.status === 'realizado' ? cashDate(detail).split('-').reverse().join('/') : null], ['Conta', <span className="flex items-center gap-2">{detail.bankId && <BankLogo name={bankName(detail)} className="h-6 w-6 rounded-lg text-[10px]"/>}{bankName(detail)}</span>], ['Parcela', detail.installment], ['Repete', detail.recurrence === 'mensal' ? 'Todo mês' : detail.recurrence === 'semanal' ? 'Toda semana' : null], [detail.kind === 'receita' ? 'Cliente' : 'Fornecedor', detail.beneficiary], ['Centro', detail.unit], ['Juros', detail.juros ? money(detail.juros) : null], ['Desconto', detail.discount ? money(detail.discount) : null], ['Chave Pix', detail.pix]] as [string, any][]).filter(([, value]) => value).map(([name, value]) => <div key={name} className="flex justify-between gap-4 py-3"><dt className="text-zinc-500">{name}</dt><dd className="min-w-0 break-words text-right font-medium">{value}</dd></div>)}</dl>
         {detail.notes && <p className="mt-3 whitespace-pre-wrap rounded-2xl bg-zinc-50 p-4 text-[15px]">{detail.notes}</p>}
         {detail.attachments?.map((path: string, index: number) => <button key={path} type="button" onClick={() => void act(async () => { window.open(await signedAttachmentUrl(path), '_blank', 'noopener'); })} className="mt-3 mr-2 inline-flex h-11 items-center gap-2 rounded-full bg-zinc-100 px-4 text-sm font-semibold"><Paperclip size={15}/>Anexo {index + 1}</button>)}
-        <button type="button" onClick={() => settle(detail)} className="mt-5 h-14 w-full rounded-2xl bg-[#121214] font-semibold text-white">{settleText(detail)}</button>
+        {canCheck(detail) && <button type="button" onClick={() => void check(detail.id, !isChecked(detail))} className={`mt-5 flex h-14 w-full items-center justify-center gap-2 rounded-2xl font-semibold ${isChecked(detail) ? 'bg-emerald-600 text-white' : 'bg-emerald-50 text-emerald-800'}`}><Check size={19} strokeWidth={3}/>{isChecked(detail) ? 'Conferido' : 'Marcar como conferido'}</button>}
+        <button type="button" onClick={() => settle(detail)} className="mt-2 h-14 w-full rounded-2xl bg-[#121214] font-semibold text-white">{settleText(detail)}</button>
         {!detail.creditCardId && <div className="mt-2 grid grid-cols-2 gap-2"><button type="button" onClick={() => edit(detail)} className="h-12 rounded-2xl bg-zinc-100 font-semibold">Editar</button><button type="button" onClick={() => remove(detail)} className="h-12 rounded-2xl bg-red-50 font-semibold text-red-700">Excluir</button></div>}
       </>}
     </Sheet>
