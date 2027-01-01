@@ -76,7 +76,7 @@ export function Sheet({ open, onClose, title, subtitle, children }: { open: bool
 type Action = { label: string; Icon: any; run: () => void; tone: string };
 let closeOpenRow: (() => void) | null = null;
 /** Arrastar para a direita executa a ação principal; para a esquerda mostra as outras. */
-export function SwipeRow({ main, more = [], onTap, label, children }: { main?: Action; more?: Action[]; onTap: () => void; label: string; children: ReactNode }) {
+export function SwipeRow({ main, more = [], onTap, label, children, side, tint = '' }: { main?: Action; more?: Action[]; onTap: () => void; label: string; children: ReactNode; side?: ReactNode; tint?: string }) {
   const x = useMotionValue(0);
   const width = more.length * 72;
   const moved = useRef(false), armed = useRef(false);
@@ -98,8 +98,8 @@ export function SwipeRow({ main, more = [], onTap, label, children }: { main?: A
         else close();
         setTimeout(() => { moved.current = false; }, 60);
       }}
-      className="relative bg-white">
-      <button type="button" aria-label={label} onClick={() => { if (moved.current) return; if (x.get() < -4) { close(); return; } onTap(); }} className="block w-full text-left active:!scale-100 active:bg-zinc-50">{children}</button>
+      className="relative bg-white"><div className={`flex items-center transition-colors duration-200 ${tint} ${side ? 'pr-1' : ''}`}>
+      <button type="button" aria-label={label} onClick={() => { if (moved.current) return; if (x.get() < -4) { close(); return; } onTap(); }} className={`block min-w-0 flex-1 text-left active:!scale-100 ${tint ? '' : 'active:bg-zinc-50'}`}>{children}</button>{side}</div>
     </motion.div>
   </div>;
 }
